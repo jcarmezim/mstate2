@@ -122,26 +122,3 @@ test_that("the log-rank test does not reject a first-order chain", {
   expect_true(all(markov_test(d)$p.value > 0.001))
   expect_true(all(markov_test(d, by = "state")$p.value > 0.001))
 })
-
-test_that("history = 'entry' groups by the state the sojourn was entered from", {
-  st <- c("A", "B", "C", "D")
-  P <- array(0, c(4, 4, 4), dimnames = list(st, st, st))
-  P["A", c("A", "B", "C"), ] <- c(0.6, 0.2, 0.2)
-  P["B", c("B", "C", "D"), ] <- c(0.7, 0.2, 0.1)
-  P["C", c("C", "D"), "A"] <- c(0.8, 0.2)              # arrived in C from A
-  P["C", c("C", "D"), "B"] <- c(0.4, 0.6)              # arrived in C from B
-  P["C", c("C", "D"), "C"] <- c(0.6, 0.4)
-  P["D", "D", ] <- 1
-  set.seed(3)
-  d <- prep2(simulate2(1500, P, P[, , "A"], init = c(A = 1, B = 0, C = 0, D = 0)), states = st)
-  ## the counts by entry state: C is entered from A or from B, never from C
-  e <- markov_test(d, history = "entry", by = "state")
-  expect_true("C" %in% e$j)
-  expect_equal(e$K[e$j == "C"], 2L)
-  expect_equal(attr(e, "history"), "entry")
-  expect_output(print(e), "entered")
-  expect_error(markov_test(P2est(d), history = "entry"), "prep2")
-  ## the entry state is the previous distinct state
-  mv <- d$moves[!is.na(d$moves$entered_from), ]
-  expect_true(all(as.character(mv$entered_from) != as.character(mv$j)))
-})

@@ -9,12 +9,11 @@ markov_test(
   min.h = 2,
   method = c("logrank", "lrt", "wald"),
   by = c("transition", "state"),
-  p.adjust = "holm",
-  history = c("lag", "entry")
+  p.adjust = "holm"
 )
 }
 \arguments{
-\item{object}{An "msm2data" object from \code{\link{prep2}} (needed for \code{history = "entry"}) or a "P2est" object.}
+\item{object}{An "msm2data" object from \code{\link{prep2}} or a "P2est" object.}
 
 \item{min.h}{Minimum number of histories needed to test a transition (or a state). Default 2.}
 
@@ -23,14 +22,12 @@ markov_test(
 \item{by}{\code{"transition"} (default): one test per \eqn{(j, \ell)}; \code{"state"}: one joint test per current state \eqn{j} (\code{"logrank"} or \code{"lrt"}).}
 
 \item{p.adjust}{Method for the multiplicity-adjusted p-values (column \code{p.adj}), passed to \code{\link[stats]{p.adjust}}. Default \code{"holm"}, which controls the family-wise error rate without assuming independent tests; \code{"none"} keeps the unadjusted p-values.}
-
-\item{history}{\code{"lag"} (default): the history is the state at the previous time, \eqn{X_{s-2}}, as in \code{\link{P2est}}; \code{"entry"}: the state from which the current sojourn in \eqn{j} was entered (subjects whose follow-up started in that sojourn are left out), as in the tests of Titman and Putter (2022) that partition the subjects in \eqn{j} by the state they came from.}
 }
 \value{
-A data frame of class "markov_test", sorted by ascending p-value. With \code{by = "transition"}, one row per tested \eqn{(j, \ell)} (when only two destinations are observed from \eqn{j}, the tests of both are the same test, and only the move out of \eqn{j} is reported) with columns \code{j, l, K, df, statistic, p.value, pooled, p.adj} (\code{pooled} is the history-blind estimate under the null: the first-order RPE for \code{"logrank"} and \code{"lrt"}, inverse-variance weighted for \code{"wald"}). With \code{by = "state"}, one row per current state with columns \code{j, K, L, df, statistic, p.value, p.adj}. Attributes \code{method}, \code{by}, \code{history}, \code{p.adjust}, \code{estimator} and \code{conf.level}.
+A data frame of class "markov_test", sorted by ascending p-value. With \code{by = "transition"}, one row per tested \eqn{(j, \ell)} (when only two destinations are observed from \eqn{j}, the tests of both are the same test, and only the move out of \eqn{j} is reported) with columns \code{j, l, K, df, statistic, p.value, pooled, p.adj} (\code{pooled} is the history-blind estimate under the null: the first-order RPE for \code{"logrank"} and \code{"lrt"}, inverse-variance weighted for \code{"wald"}). With \code{by = "state"}, one row per current state with columns \code{j, K, L, df, statistic, p.value, p.adj}. Attributes \code{method}, \code{by}, \code{p.adjust}, \code{estimator} and \code{conf.level}.
 }
 \description{
-For each current state \eqn{j} and destination \eqn{\ell}, tests whether the probability of moving from \eqn{j} to \eqn{\ell} depends on the history of the subject, defined either as the state at the previous time (\code{history = "lag"}, \eqn{h = X_{s-2}}, the history of the second-order model) or as the state from which the current sojourn in \eqn{j} was entered (\code{history = "entry"}, the previous \emph{distinct} state). Under the null hypothesis of first-order Markov behaviour the probability is the same for every history.
+For each current state \eqn{j} and destination \eqn{\ell}, tests whether the 1-step second-order transition probability \eqn{P_{hj\ell} = P(X_s = \ell \mid X_{s-1} = j, X_{s-2} = h)} depends on the state at the previous time \eqn{h}, the history of the second-order model (Besalu and Gomez Melis, 2024). Under the null hypothesis of first-order Markov behaviour it is the same for every \eqn{h}.
 }
 \details{
 \code{method = "logrank"} (default) is a log-rank type statistic stratified by time, the discrete-time counterpart of the tests of Titman and Putter (2022), which compare, among the subjects at risk in \eqn{j}, the transitions observed in each history group with those expected from the pooled (history-blind) transition probabilities \emph{at the same time}. With \eqn{n_{g\ell}(s)} the number of subjects of history \eqn{g} who move from \eqn{j} at \eqn{s-1} to \eqn{\ell} at \eqn{s}, \eqn{Y_g(s)} those at risk, \eqn{D_\ell(s) = \sum_g n_{g\ell}(s)} and \eqn{Y(s) = \sum_g Y_g(s)},
@@ -49,7 +46,7 @@ All versions rely on the likelihood of the chain factorising over time and histo
 }
 \section{Why these tests}{
 
-The research question is the one of Titman and Putter (2022): among subjects in the same state at the same time, does the way they reached it change what happens next? Their tests compare Nelson-Aalen type estimates of the transition intensities between groups defined by the history, with log-rank statistics; in discrete time the same comparison is the Mantel-Haenszel family of stratified tests, which needs no resampling because every time stratum is a contingency table with a known conditional (hypergeometric) distribution. The likelihood-ratio test is the classical test of the order of a Markov chain observed on many subjects (Anderson and Goodman, 1957; Billingsley, 1961) and is the most powerful when the chain is time-homogeneous. Testing transition by transition is more specific than the global tests of the Markov property (Titman and Putter, 2022; Rodriguez-Girondo and de Una-Alvarez, 2012).
+The research question is the one of Titman and Putter (2022): among subjects in the same state at the same time, does their history change what happens next? Their tests compare Nelson-Aalen type estimates of the transition intensities between history groups with log-rank statistics; in discrete time, with the history of the second-order model (the state at the previous time), the same comparison is the Mantel-Haenszel family of stratified tests, which needs no resampling because every time stratum is a contingency table with a known conditional (hypergeometric) distribution. The likelihood-ratio test is the classical test of the order of a Markov chain observed on many subjects (Anderson and Goodman, 1957; Billingsley, 1961) and is the most powerful when the chain is time-homogeneous. Testing transition by transition is more specific than the global tests of the Markov property (Titman and Putter, 2022; Rodriguez-Girondo and de Una-Alvarez, 2012).
 }
 
 \examples{
@@ -71,6 +68,8 @@ markov_test(d, by = "state")                     # joint test per current state
 }
 \references{
 Andersen, P. K., Borgan, O., Gill, R. D. and Keiding, N. (1993). \emph{Statistical Models Based on Counting Processes}. Springer.
+
+Besalu, M. and Gomez Melis, G. (2024). Second order Markov multistate models. \emph{SORT}, 48(2), 209-234.
 
 Anderson, T. W. and Goodman, L. A. (1957). Statistical inference about Markov chains. \emph{Annals of Mathematical Statistics}, 28(1), 89-110.
 

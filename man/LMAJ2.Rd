@@ -9,7 +9,6 @@ LMAJ2(
   j,
   t,
   nsteps = 9L,
-  history = c("lag", "entry"),
   h = NULL,
   baseline = c("LMAJ", "Markov AJ"),
   B = 200,
@@ -26,8 +25,6 @@ LMAJ2(
 \item{t}{The landmark time, on the time scale of the panel (e.g. the day since admission).}
 
 \item{nsteps}{Number of time units after the landmark (default 9).}
-
-\item{history}{\code{"lag"} (default) or \code{"entry"}; see Details.}
 
 \item{h}{Optional histories to keep (labels); by default every observed history with at least \code{min.n} subjects.}
 
@@ -46,7 +43,7 @@ An object of class "LMAJ2", a list with
   \code{prob} (tibble: \code{group, n.subjects, step, time, state, estimate, se, lower, upper}),
   \code{diff} (tibble: \code{group, baseline, step, time, state, diff, se, lower, upper}; empty without bootstrap),
   \code{boot} (array of replicate estimates, groups x steps x states x replicates, or \code{NULL}),
-  and \code{j, t, nsteps, history, baseline, states, conf.level, B}.
+  and \code{j, t, nsteps, baseline, states, conf.level, B}.
 }
 \description{
 Estimates, non-parametrically and without assuming the Markov property or time homogeneity, the probability of being in each state \eqn{k} at time \eqn{t + n} for the subjects who are in state \eqn{j} at the landmark time \eqn{t}, separately for every history \eqn{h},
@@ -54,7 +51,7 @@ Estimates, non-parametrically and without assuming the Markov property or time h
 together with the two history-blind (first-order) estimates, and the difference between every history and the first-order estimate with a bootstrap confidence interval.
 }
 \details{
-The history is the state at the previous time, \eqn{X_{t-1} = h} (\code{history = "lag"}, the history of the second-order model of \code{\link{P2est}}), or the state from which the sojourn in \eqn{j} was entered (\code{history = "entry"}).
+The history is the state at the previous time, \eqn{X_{t-1} = h}, as in the second-order model of \code{\link{P2est}} (Besalu and Gomez Melis, 2024): the groups compare the subjects who have just arrived in \eqn{j} from each state \eqn{h} with those who were already in \eqn{j} (\eqn{h = j}).
 
 For every group the estimate is the discrete-time Aalen-Johansen estimator (the product of the empirical one-step transition matrices, \eqn{\hat P(t, t+n) = \prod_{v=t+1}^{t+n} \hat T(v)} with \eqn{\hat T_{ab}(v)} the proportion of the group's subjects at risk in \eqn{a} at \eqn{v-1} that are in \eqn{b} at \eqn{v}) computed on the subjects of that group only, starting from \eqn{j} at \eqn{t}. Restricting the estimator to the subjects in \eqn{j} at \eqn{t} (and in history \eqn{h}) is the landmark Aalen-Johansen estimator of Putter and Spitoni (2018): it estimates the state occupation probabilities of that subgroup consistently whether or not the process is Markov, under independent right censoring (Datta and Satten, 2001). It handles right censoring (a subject leaves the risk sets after its last observation) and makes no assumption on how the probabilities change with time.
 
@@ -92,6 +89,8 @@ plot(lm, state = "C")
 }
 \references{
 Aalen, O. O. and Johansen, S. (1978). An empirical transition matrix for non-homogeneous Markov chains based on censored observations. \emph{Scandinavian Journal of Statistics}, 5(3), 141-150.
+
+Besalu, M. and Gomez Melis, G. (2024). Second order Markov multistate models. \emph{SORT}, 48(2), 209-234.
 
 Datta, S. and Satten, G. A. (2001). Validity of the Aalen-Johansen estimators of stage occupation probabilities and Nelson-Aalen estimators of integrated transition hazards for non-Markov models. \emph{Statistics & Probability Letters}, 55(4), 403-411.
 

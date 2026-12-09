@@ -1,6 +1,6 @@
 #' Test the first-order Markov assumption, transition by transition
 #'
-#' For each current state \eqn{j} and destination \eqn{\ell}, tests whether the probability of moving from \eqn{j} to \eqn{\ell} depends on the history of the subject, defined either as the state at the previous time (\code{history = "lag"}, \eqn{h = X_{s-2}}, the history of the second-order model) or as the state from which the current sojourn in \eqn{j} was entered (\code{history = "entry"}, the previous \emph{distinct} state). Under the null hypothesis of first-order Markov behaviour the probability is the same for every history.
+#' For each current state \eqn{j} and destination \eqn{\ell}, tests whether the 1-step second-order transition probability \eqn{P_{hj\ell} = P(X_s = \ell \mid X_{s-1} = j, X_{s-2} = h)} depends on the state at the previous time \eqn{h}, the history of the second-order model (Besalu and Gomez Melis, 2024). Under the null hypothesis of first-order Markov behaviour it is the same for every \eqn{h}.
 #'
 #' \code{method = "logrank"} (default) is a log-rank type statistic stratified by time, the discrete-time counterpart of the tests of Titman and Putter (2022), which compare, among the subjects at risk in \eqn{j}, the transitions observed in each history group with those expected from the pooled (history-blind) transition probabilities \emph{at the same time}. With \eqn{n_{g\ell}(s)} the number of subjects of history \eqn{g} who move from \eqn{j} at \eqn{s-1} to \eqn{\ell} at \eqn{s}, \eqn{Y_g(s)} those at risk, \eqn{D_\ell(s) = \sum_g n_{g\ell}(s)} and \eqn{Y(s) = \sum_g Y_g(s)},
 #' \deqn{U_{g\ell} = \sum_s \left\{ n_{g\ell}(s) - Y_g(s) \frac{D_\ell(s)}{Y(s)} \right\},}
@@ -16,18 +16,19 @@
 #'
 #' All versions rely on the likelihood of the chain factorising over time and history, which makes the contributions of the same subject at different times (or in different histories) asymptotically uncorrelated under the null hypothesis: subjects can contribute to several strata, as in the log-rank test for recurrent risk sets (Andersen et al., 1993).
 #'
-#' @param object An "msm2data" object from \code{\link{prep2}} (needed for \code{history = "entry"}) or a "P2est" object.
+#' @param object An "msm2data" object from \code{\link{prep2}} or a "P2est" object.
 #' @param min.h Minimum number of histories needed to test a transition (or a state). Default 2.
 #' @param method \code{"logrank"} (default), \code{"lrt"} or \code{"wald"}; see Details.
 #' @param by \code{"transition"} (default): one test per \eqn{(j, \ell)}; \code{"state"}: one joint test per current state \eqn{j} (\code{"logrank"} or \code{"lrt"}).
 #' @param p.adjust Method for the multiplicity-adjusted p-values (column \code{p.adj}), passed to \code{\link[stats]{p.adjust}}. Default \code{"holm"}, which controls the family-wise error rate without assuming independent tests; \code{"none"} keeps the unadjusted p-values.
-#' @param history \code{"lag"} (default): the history is the state at the previous time, \eqn{X_{s-2}}, as in \code{\link{P2est}}; \code{"entry"}: the state from which the current sojourn in \eqn{j} was entered (subjects whose follow-up started in that sojourn are left out), as in the tests of Titman and Putter (2022) that partition the subjects in \eqn{j} by the state they came from.
-#' @return A data frame of class "markov_test", sorted by ascending p-value. With \code{by = "transition"}, one row per tested \eqn{(j, \ell)} (when only two destinations are observed from \eqn{j}, the tests of both are the same test, and only the move out of \eqn{j} is reported) with columns \code{j, l, K, df, statistic, p.value, pooled, p.adj} (\code{pooled} is the history-blind estimate under the null: the first-order RPE for \code{"logrank"} and \code{"lrt"}, inverse-variance weighted for \code{"wald"}). With \code{by = "state"}, one row per current state with columns \code{j, K, L, df, statistic, p.value, p.adj}. Attributes \code{method}, \code{by}, \code{history}, \code{p.adjust}, \code{estimator} and \code{conf.level}.
+#' @return A data frame of class "markov_test", sorted by ascending p-value. With \code{by = "transition"}, one row per tested \eqn{(j, \ell)} (when only two destinations are observed from \eqn{j}, the tests of both are the same test, and only the move out of \eqn{j} is reported) with columns \code{j, l, K, df, statistic, p.value, pooled, p.adj} (\code{pooled} is the history-blind estimate under the null: the first-order RPE for \code{"logrank"} and \code{"lrt"}, inverse-variance weighted for \code{"wald"}). With \code{by = "state"}, one row per current state with columns \code{j, K, L, df, statistic, p.value, p.adj}. Attributes \code{method}, \code{by}, \code{p.adjust}, \code{estimator} and \code{conf.level}.
 #' @section Why these tests:
-#' The research question is the one of Titman and Putter (2022): among subjects in the same state at the same time, does the way they reached it change what happens next? Their tests compare Nelson-Aalen type estimates of the transition intensities between groups defined by the history, with log-rank statistics; in discrete time the same comparison is the Mantel-Haenszel family of stratified tests, which needs no resampling because every time stratum is a contingency table with a known conditional (hypergeometric) distribution. The likelihood-ratio test is the classical test of the order of a Markov chain observed on many subjects (Anderson and Goodman, 1957; Billingsley, 1961) and is the most powerful when the chain is time-homogeneous. Testing transition by transition is more specific than the global tests of the Markov property (Titman and Putter, 2022; Rodriguez-Girondo and de Una-Alvarez, 2012).
+#' The research question is the one of Titman and Putter (2022): among subjects in the same state at the same time, does their history change what happens next? Their tests compare Nelson-Aalen type estimates of the transition intensities between history groups with log-rank statistics; in discrete time, with the history of the second-order model (the state at the previous time), the same comparison is the Mantel-Haenszel family of stratified tests, which needs no resampling because every time stratum is a contingency table with a known conditional (hypergeometric) distribution. The likelihood-ratio test is the classical test of the order of a Markov chain observed on many subjects (Anderson and Goodman, 1957; Billingsley, 1961) and is the most powerful when the chain is time-homogeneous. Testing transition by transition is more specific than the global tests of the Markov property (Titman and Putter, 2022; Rodriguez-Girondo and de Una-Alvarez, 2012).
 #' @seealso \code{\link{P1est}}, \code{\link{compare_order}}, \code{\link{LMAJ2}}
 #' @references
 #' Andersen, P. K., Borgan, O., Gill, R. D. and Keiding, N. (1993). \emph{Statistical Models Based on Counting Processes}. Springer.
+#'
+#' Besalu, M. and Gomez Melis, G. (2024). Second order Markov multistate models. \emph{SORT}, 48(2), 209-234.
 #'
 #' Anderson, T. W. and Goodman, L. A. (1957). Statistical inference about Markov chains. \emph{Annals of Mathematical Statistics}, 28(1), 89-110.
 #'
@@ -63,21 +64,20 @@
 #' markov_test(d, method = "lrt")                   # likelihood ratio (homogeneous chain)
 #' markov_test(d, by = "state")                     # joint test per current state
 #' @export
-markov_test <- function(object, min.h = 2, method = c("logrank", "lrt", "wald"), by = c("transition", "state"), p.adjust = "holm", history = c("lag", "entry")) {
+markov_test <- function(object, min.h = 2, method = c("logrank", "lrt", "wald"), by = c("transition", "state"), p.adjust = "holm") {
 
   # Check the arguments.
   if (!inherits(object, c("msm2data", "P2est")))
     stop("`object` must be an 'msm2data' (prep2()) or a 'P2est' object.", call. = FALSE)
   method <- match.arg(method)
   by <- match.arg(by)
-  history <- match.arg(history)
   if (min.h < 2)
     stop("`min.h` must be >= 2: a heterogeneity test needs at least two histories.", call. = FALSE)
   if (by == "state" && method == "wald")
     stop("`by = \"state\"` is only available with `method = \"logrank\"` or `\"lrt\"`.", call. = FALSE)
 
-  # Counts n_{g j l}(s) by history g (column h), current state j, destination l and time s, with the states as text.
-  cnt <- .mt_counts(object, history)
+  # Counts n_{h j l}(s) by previous state h, current state j, destination l and time s, with the states as text.
+  cnt <- .mt_counts(object)
 
   # One test per transition or per current state.
   out <- if (method == "logrank") .mt_logrank(cnt, object$absorbing, min.h, by)
@@ -111,26 +111,19 @@ markov_test <- function(object, min.h = 2, method = c("logrank", "lrt", "wald"),
     dplyr::arrange(p.value)
 
   structure(as.data.frame(out), class = c("markov_test", "data.frame"),
-            method = method, by = by, history = history, p.adjust = p.adjust,
+            method = method, by = by, p.adjust = p.adjust,
             estimator = if (inherits(object, "P2est")) object$estimator else "RPE",
             conf.level = if (inherits(object, "P2est")) object$conf.level else NA_real_)
 }
 
-# internal: counts by history, current state, destination and time -> tibble h, j, l, s, N with the states as text. With history = "lag", h = X_{s-2} (the counting processes of prep2(), also stored in a P2est fit); with history = "entry", h is the state from which the sojourn in j was entered (from the per-subject moves of prep2()).
-.mt_counts <- function(object, history) {
-  if (history == "lag") {
-    N <- object$N
-    if (is.null(N))
-      stop("`object` has no time-resolved counts; refit it with P2est(prep2(...)) or pass the prep2() object.", call. = FALSE)
-    return(N |>
-             dplyr::mutate(dplyr::across(c("h", "j", "l"), as.character)) |>
-             dplyr::select("h", "j", "l", "s", "N"))
-  }
-  if (!inherits(object, "msm2data") || is.null(object$moves))
-    stop("`history = \"entry\"` needs the prep2() object (with its `moves`).", call. = FALSE)
-  object$moves |>
-    dplyr::filter(!is.na(entered_from)) |>
-    dplyr::count(h = as.character(entered_from), j = as.character(j), l = as.character(l), s, name = "N")
+# internal: counts by previous state, current state, destination and time -> the counting processes N_hjl(s) of prep2() (also stored in a P2est fit), as a tibble h, j, l, s, N with the states as text.
+.mt_counts <- function(object) {
+  N <- object$N
+  if (is.null(N))
+    stop("`object` has no time-resolved counts; refit it with P2est(prep2(...)) or pass the prep2() object.", call. = FALSE)
+  N |>
+    dplyr::mutate(dplyr::across(c("h", "j", "l"), as.character)) |>
+    dplyr::select("h", "j", "l", "s", "N")
 }
 
 # internal: counts pooled over time -> the estimates table of P2est(), one row per observed (h, j, l): p = n.trans / at.risk with its binomial standard error.
@@ -284,14 +277,12 @@ markov_test <- function(object, min.h = 2, method = c("logrank", "lrt", "wald"),
 print.markov_test <- function(x, digits = 4, ...) {
   method <- attr(x, "method") %||% "wald"
   by <- attr(x, "by") %||% "transition"
-  history <- attr(x, "history") %||% "lag"
   label <- switch(method,
                   logrank = "Log-rank (time-stratified Mantel-Haenszel)",
                   lrt = "Likelihood-ratio (time-homogeneous)",
                   wald = "Wald (Cochran Q)")
   cat(sprintf("<markov_test>  %s test of the first-order Markov assumption\n", label))
-  hdesc <- if (history == "lag") "the state at the previous time, X_{s-2} = h"
-           else "the state h from which the sojourn in j was entered"
+  hdesc <- "the state at the previous time, X_{s-2} = h"
   if (by == "state")
     cat(sprintf("  H0 (per current state j): P(X_s = . | X_{s-1} = j) does not depend on %s\n", hdesc))
   else

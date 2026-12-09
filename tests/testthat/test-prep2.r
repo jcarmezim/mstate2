@@ -95,16 +95,15 @@ test_that("covariates are carried into the triples", {
   expect_equal(prep2(x)$covariates, "age")
 })
 
-test_that("moves keep every one-step move, with the entry state of the sojourn", {
+test_that("moves keep every one-step move, first moves included", {
   p <- data.frame(id = c(rep(1, 7), rep(2, 4)), time = c(0:6, 0:3),
                   state = c("A", "A", "B", "B", "C", "B", "B", "B", "B", "C", "C"))
   d <- prep2(p, states = c("A", "B", "C"), absorbing = character(0))
   mv <- as.data.frame(d$moves)
   expect_equal(nrow(mv), 9L)
-  expect_equal(as.character(mv$entered_from),
-               c(NA, NA, "A", "A", "B", "C", NA, NA, "B"))
+  expect_equal(as.character(mv$h), c(NA, "A", "A", "B", "B", "C", NA, "B", "B"))
   expect_equal(mv$d, c(1L, 2L, 1L, 2L, 1L, 1L, 1L, 2L, 1L))
   ## the triples are the moves with a previous state
   expect_equal(nrow(d$triples), sum(!is.na(mv$h)))
-  expect_error(prep2(transform(p, entered_from = 1), covariates = "entered_from"), "reserved")
+  expect_error(prep2(transform(p, d = 1), covariates = "d"), "reserved")
 })

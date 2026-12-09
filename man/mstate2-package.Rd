@@ -19,7 +19,7 @@ The package implements the methods of Najera-Zuloaga, Besalu and Gomez Melis (20
   \item \strong{Prediction.} \code{\link{ckequations}} (extended Chapman-Kolmogorov relation, with evolution intervals).
   \item \strong{Does the previous time matter, and for how long?} \code{\link{compare2}} and \code{\link{overlap_step}}.
   \item \strong{Bootstrap intervals.} \code{\link{P2boot}} resamples patients; \code{ckequations()} and \code{compare2()} then report percentile bootstrap intervals.
-  \item \strong{Testing the Markov order.} \code{\link{markov_test}} (time-stratified log-rank, likelihood-ratio and Wald tests, by the state at the previous time or by the state the current one was entered from).
+  \item \strong{Testing the Markov order.} \code{\link{markov_test}} (time-stratified log-rank, likelihood-ratio and Wald tests).
   \item \strong{Non-parametric estimation by history.} \code{\link{LMAJ2}} (landmark Aalen-Johansen estimates by history and their difference from the first-order estimate).
   \item \strong{Covariates.} \code{\link{P2reg}} and \code{\link{P2reg_all}} (discrete-time hazard regression and covariate-adjusted prediction).
   \item \strong{First versus second order.} \code{\link{P1est}}, \code{\link{probtrans2}}, \code{\link{compare_order}}, \code{\link{divergence}}, \code{\link{divergence_table}} and \code{\link{as_tmat}}.

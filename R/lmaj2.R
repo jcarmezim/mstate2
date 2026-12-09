@@ -4,7 +4,7 @@
 #' \deqn{P_{hjk}(t, t+n) = P(X_{t+n} = k \mid X_t = j,\ \mathrm{history} = h), \qquad n = 1, \ldots, nsteps,}
 #' together with the two history-blind (first-order) estimates, and the difference between every history and the first-order estimate with a bootstrap confidence interval.
 #'
-#' The history is the state at the previous time, \eqn{X_{t-1} = h} (\code{history = "lag"}, the history of the second-order model of \code{\link{P2est}}), or the state from which the sojourn in \eqn{j} was entered (\code{history = "entry"}).
+#' The history is the state at the previous time, \eqn{X_{t-1} = h}, as in the second-order model of \code{\link{P2est}} (Besalu and Gomez Melis, 2024): the groups compare the subjects who have just arrived in \eqn{j} from each state \eqn{h} with those who were already in \eqn{j} (\eqn{h = j}).
 #'
 #' For every group the estimate is the discrete-time Aalen-Johansen estimator (the product of the empirical one-step transition matrices, \eqn{\hat P(t, t+n) = \prod_{v=t+1}^{t+n} \hat T(v)} with \eqn{\hat T_{ab}(v)} the proportion of the group's subjects at risk in \eqn{a} at \eqn{v-1} that are in \eqn{b} at \eqn{v}) computed on the subjects of that group only, starting from \eqn{j} at \eqn{t}. Restricting the estimator to the subjects in \eqn{j} at \eqn{t} (and in history \eqn{h}) is the landmark Aalen-Johansen estimator of Putter and Spitoni (2018): it estimates the state occupation probabilities of that subgroup consistently whether or not the process is Markov, under independent right censoring (Datta and Satten, 2001). It handles right censoring (a subject leaves the risk sets after its last observation) and makes no assumption on how the probabilities change with time.
 #'
@@ -22,7 +22,6 @@
 #' @param j The current state at the landmark time (label or index).
 #' @param t The landmark time, on the time scale of the panel (e.g. the day since admission).
 #' @param nsteps Number of time units after the landmark (default 9).
-#' @param history \code{"lag"} (default) or \code{"entry"}; see Details.
 #' @param h Optional histories to keep (labels); by default every observed history with at least \code{min.n} subjects.
 #' @param baseline First-order estimate the histories are compared with: \code{"LMAJ"} (default; landmark, valid without the Markov assumption) or \code{"Markov AJ"}.
 #' @param B Number of bootstrap replicates (default 200; 0 for point estimates only).
@@ -33,12 +32,14 @@
 #'   \code{prob} (tibble: \code{group, n.subjects, step, time, state, estimate, se, lower, upper}),
 #'   \code{diff} (tibble: \code{group, baseline, step, time, state, diff, se, lower, upper}; empty without bootstrap),
 #'   \code{boot} (array of replicate estimates, groups x steps x states x replicates, or \code{NULL}),
-#'   and \code{j, t, nsteps, history, baseline, states, conf.level, B}.
+#'   and \code{j, t, nsteps, baseline, states, conf.level, B}.
 #' @section Why the landmark Aalen-Johansen estimator:
 #' The homogeneous second-order model of \code{\link{P2est}} and \code{\link{ckequations}} predicts \eqn{P_{hjk}(t, t+n)} by assuming that the one-step probabilities neither depend on time nor on the history beyond the previous state. The landmark estimator needs neither assumption, so it serves both as the non-parametric estimate the research plan asks for (the landmark Aalen-Johansen estimator by history of Titman and Putter, 2022, and Putter and Spitoni, 2018) and as a check of the model-based predictions: the two should agree when the homogeneous second-order model is right. Its cost is variance: only the subjects in \eqn{j} at \eqn{t} with history \eqn{h} are used.
 #' @seealso \code{\link{markov_test}}, \code{\link{ckequations}}, \code{\link{compare_order}}
 #' @references
 #' Aalen, O. O. and Johansen, S. (1978). An empirical transition matrix for non-homogeneous Markov chains based on censored observations. \emph{Scandinavian Journal of Statistics}, 5(3), 141-150.
+#'
+#' Besalu, M. and Gomez Melis, G. (2024). Second order Markov multistate models. \emph{SORT}, 48(2), 209-234.
 #'
 #' Datta, S. and Satten, G. A. (2001). Validity of the Aalen-Johansen estimators of stage occupation probabilities and Nelson-Aalen estimators of integrated transition hazards for non-Markov models. \emph{Statistics & Probability Letters}, 55(4), 403-411.
 #'
@@ -66,7 +67,7 @@
 #' subset(lm$diff, state == "C")   # just arrived in B (h = A) versus all subjects in B
 #' plot(lm, state = "C")
 #' @export
-LMAJ2 <- function(object, j, t, nsteps = 9L, history = c("lag", "entry"), h = NULL,
+LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
                   baseline = c("LMAJ", "Markov AJ"), B = 200, conf.level = 0.95,
                   min.n = 5, seed = NULL) {
 
@@ -74,7 +75,6 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, history = c("lag", "entry"), h = NU
   stopifnot(inherits(object, "msm2data"))
   if (is.null(object$moves))
     stop("`object` has no `moves`; rebuild it with prep2() of this version.", call. = FALSE)
-  history <- match.arg(history)
   baseline <- match.arg(baseline)
   .check_conf_level(conf.level)
   if (!is.numeric(t) || length(t) != 1L) stop("`t` must be a single landmark time.", call. = FALSE)
@@ -91,7 +91,7 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, history = c("lag", "entry"), h = NU
   start <- mv[mv$s == t + 1 & as.character(mv$j) == jlab, ]
   if (!nrow(start))
     stop("Nobody is observed in '", jlab, "' at t = ", t, " with a next observation.", call. = FALSE)
-  hist <- as.character(if (history == "lag") start$h else start$entered_from)
+  hist <- as.character(start$h)
   hcount <- table(hist[!is.na(hist)])
   hs <- if (is.null(h)) names(hcount)[hcount >= min.n] else intersect(as.character(h), names(hcount))
   if (!length(hs))
@@ -176,7 +176,7 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, history = c("lag", "entry"), h = NU
   }
 
   structure(list(prob = prob, diff = diff, boot = boot, j = jlab, t = t, nsteps = nsteps,
-                 history = history, baseline = baseline, histories = hs, n.subjects = nsub,
+                 baseline = baseline, histories = hs, n.subjects = nsub,
                  states = states, conf.level = conf.level, B = B),
             class = "LMAJ2")
 }
@@ -210,8 +210,7 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, history = c("lag", "entry"), h = NU
 print.LMAJ2 <- function(x, ...) {
   cat(sprintf("<LMAJ2>  landmark Aalen-Johansen estimates from state '%s' at t = %s (%d steps)\n",
               x$j, format(x$t), x$nsteps))
-  cat(sprintf("  history: %s\n", if (x$history == "lag") "state at the previous time (X_{t-1})"
-                                 else "state from which the sojourn in j was entered"))
+  cat("  history: state at the previous time, X_{t-1} = h\n")
   cat(sprintf("  groups (subjects): %s\n",
               paste0(names(x$n.subjects), " (", x$n.subjects, ")", collapse = ", ")))
   cat(sprintf("  %s; differences against '%s'\n",
