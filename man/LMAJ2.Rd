@@ -11,6 +11,10 @@ LMAJ2(
   nsteps = 9L,
   h = NULL,
   baseline = c("LMAJ", "Markov AJ"),
+  pool = FALSE,
+  formula = NULL,
+  newdata = NULL,
+  min.events = 5,
   B = 200,
   conf.level = 0.95,
   min.n = 5,
@@ -22,13 +26,21 @@ LMAJ2(
 
 \item{j}{The current state at the landmark time (label or index).}
 
-\item{t}{The landmark time, on the time scale of the panel (e.g. the day since admission).}
+\item{t}{The landmark time or times, on the time scale of the panel (e.g. the day since admission).}
 
 \item{nsteps}{Number of time units after the landmark (default 9).}
 
-\item{h}{Optional histories to keep (labels); by default every observed history with at least \code{min.n} subjects.}
+\item{h}{Optional histories to keep (labels); by default every observed history with at least \code{min.n} subjects at the landmark (counting every landmark).}
 
 \item{baseline}{First-order estimate the histories are compared with: \code{"LMAJ"} (default; landmark, valid without the Markov assumption) or \code{"Markov AJ"}.}
+
+\item{pool}{If \code{TRUE} and \code{t} has several landmarks, stack them into one estimate (see the section "Several landmarks"). Default \code{FALSE}.}
+
+\item{formula}{Optional one-sided formula of baseline covariates of \code{object} (built with \code{prep2(..., covariates = )}); see the section "Covariates".}
+
+\item{newdata}{Data frame of covariate profiles (one row per profile) for which the estimates are given; required when \code{formula} has variables.}
+
+\item{min.events}{Minimum number of moves to a state, within a group, for its covariate effects to be estimated (default 5).}
 
 \item{B}{Number of bootstrap replicates (default 200; 0 for point estimates only).}
 
@@ -40,10 +52,10 @@ LMAJ2(
 }
 \value{
 An object of class "LMAJ2", a list with
-  \code{prob} (tibble: \code{group, n.subjects, step, time, state, estimate, se, lower, upper}),
-  \code{diff} (tibble: \code{group, baseline, step, time, state, diff, se, lower, upper}; empty without bootstrap),
-  \code{boot} (array of replicate estimates, groups x steps x states x replicates, or \code{NULL}),
-  and \code{j, t, nsteps, baseline, states, conf.level, B}.
+  \code{prob} (tibble: \code{group, landmark, n.subjects, step, time, state, estimate, se, lower, upper}, and \code{profile} with covariates; \code{landmark} and \code{time} are \code{NA} when the landmarks are pooled; \code{n.subjects} counts the subjects at the landmark once per landmark),
+  \code{diff} (tibble: \code{group, baseline, landmark, [profile,] step, time, state, diff, se, lower, upper}; empty without bootstrap),
+  \code{boot} (matrix of replicate estimates, one row per row of \code{prob} and one column per replicate, or \code{NULL}),
+  \code{notes} (with covariates: covariates not estimable in a group because they are constant there, and moves with separation; or \code{NULL}), and \code{j, t, pool, nsteps, baseline, histories, formula, newdata, min.events, states, conf.level, B}.
 }
 \description{
 Estimates, non-parametrically and without assuming the Markov property or time homogeneity, the probability of being in each state \eqn{k} at time \eqn{t + n} for the subjects who are in state \eqn{j} at the landmark time \eqn{t}, separately for every history \eqn{h},
@@ -65,6 +77,18 @@ The difference \eqn{P_{hjk}(t, t+n) - P_{jk}(t, t+n)} between each history and t
 
 Subjects in \eqn{j} at \eqn{t} whose follow-up ends at \eqn{t} have no information after the landmark and are left out (censored at \eqn{t}). Consecutive observations are treated as consecutive time steps, as in \code{\link{prep2}}.
 }
+\section{Several landmarks}{
+
+\code{t} can hold several landmark times. With \code{pool = FALSE} (default) every landmark is estimated separately, from the same bootstrap resamples, so that estimates at different landmarks can be compared. With \code{pool = TRUE} the landmark data sets are stacked on the time scale of the time since the landmark, \eqn{n = 1, \ldots, nsteps}, and a single estimate is computed from the summed counts (a subject in \eqn{j} at several landmarks contributes once per landmark). This is the "stacked" landmark data set of van Houwelingen (2007): it estimates \eqn{P(X_{t+n} = k \mid X_t = j, X_{t-1} = h)} averaged over the landmarks, weighted by the numbers at risk, and it is consistent for the common value when this probability does not change with \eqn{t} over the landmarks used; it then gains much precision over a single landmark. The subject-level bootstrap accounts for the repeated use of the same subjects.
+}
+
+\section{Covariates}{
+
+With a \code{formula} of baseline covariates, the estimates are computed for the covariate profiles of \code{newdata}. Within each group of subjects (each history, \code{"LMAJ"} and \code{"Markov AJ"}) and for each state \eqn{a} occupied after the landmark, the next state of the subjects at risk in \eqn{a} at step \eqn{n} follows a multinomial logit
+\deqn{P(X_{t+n} = c \mid X_{t+n-1} = a, Z) = \frac{\exp(\alpha_{ac}(n) + Z'\beta_{ac})}{\sum_{c'} \exp(\alpha_{ac'}(n) + Z'\beta_{ac'})},}
+with a free baseline \eqn{\alpha_{ac}(n)} for every step (the discrete-time counterpart of the non-parametric baseline hazard of a Cox model; it is \eqn{-\infty}, i.e. probability 0, where no move to \eqn{c} is observed) and covariate effects \eqn{\beta_{ac}} common to the steps (\eqn{\beta_{aa} = 0}: staying is the reference). The predicted one-step matrices of each profile are multiplied as in the Aalen-Johansen estimator. These are regression models for the transition probabilities of the landmark subsample, conditional on the state occupied at the previous step and on \eqn{Z} but not on the rest of the past (partly conditional, "working" models); as for the landmark Aalen-Johansen estimator, the product estimates \eqn{P(X_{t+n} = k \mid X_t = j, X_{t-1} = h, Z)} without the Markov assumption when these partly conditional models are correctly specified, and it reduces to the landmark Aalen-Johansen estimator without covariates. It follows the idea of the landmark estimation with covariates of Hoff et al. (2019) (regression models fitted to the landmark subsample and combined into transition probabilities), written in discrete time with multinomial logit models, which keep every predicted row a probability distribution. Covariate effects are estimated only for moves with at least \code{min.events} events in the group (the others have \eqn{\beta = 0}); columns of the design that are constant in a group are not estimable there and are dropped. With \code{formula = ~1} the estimates are exactly those without covariates. A categorical covariate can also be handled without any model by fitting \code{LMAJ2()} to the subjects of each level (\code{prep2()} of the subset).
+}
+
 \section{Why the landmark Aalen-Johansen estimator}{
 
 The homogeneous second-order model of \code{\link{P2est}} and \code{\link{ckequations}} predicts \eqn{P_{hjk}(t, t+n)} by assuming that the one-step probabilities neither depend on time nor on the history beyond the previous state. The landmark estimator needs neither assumption, so it serves both as the non-parametric estimate the research plan asks for (the landmark Aalen-Johansen estimator by history of Titman and Putter, 2022, and Putter and Spitoni, 2018) and as a check of the model-based predictions: the two should agree when the homogeneous second-order model is right. Its cost is variance: only the subjects in \eqn{j} at \eqn{t} with history \eqn{h} are used.
@@ -86,6 +110,19 @@ lm <- LMAJ2(d, j = "B", t = 3, nsteps = 5, B = 100, seed = 1)
 lm
 subset(lm$diff, state == "C")   # just arrived in B (h = A) versus all subjects in B
 plot(lm, state = "C")
+
+# several landmarks, stacked
+lp <- LMAJ2(d, j = "B", t = 2:5, nsteps = 5, B = 100, seed = 1, pool = TRUE)
+plot(lp, state = "C")
+
+# a baseline covariate (no effect in this simulation)
+set.seed(2)
+pan <- simulate2(1000, tens, first, init = c(A = 1, B = 0, C = 0))
+pan$age <- stats::rnorm(1000, 60, 10)[pan$id]
+dc <- prep2(pan, covariates = "age")
+lc <- LMAJ2(dc, j = "B", t = 3, nsteps = 5, B = 50, seed = 1,
+            formula = ~ age, newdata = data.frame(age = c(50, 70)))
+subset(lc$prob, state == "C" & step == 2)
 }
 \references{
 Aalen, O. O. and Johansen, S. (1978). An empirical transition matrix for non-homogeneous Markov chains based on censored observations. \emph{Scandinavian Journal of Statistics}, 5(3), 141-150.
@@ -98,9 +135,15 @@ Davison, A. C. and Hinkley, D. V. (1997). \emph{Bootstrap Methods and their Appl
 
 Efron, B. and Tibshirani, R. J. (1993). \emph{An Introduction to the Bootstrap}. Chapman & Hall.
 
+Hoff, R., Putter, H., Mehlum, I. S. and Gran, J. M. (2019). Landmark estimation of transition probabilities in non-Markov multi-state models with covariates. \emph{Lifetime Data Analysis}, 25(4), 660-680.
+
+McFadden, D. (1974). Conditional logit analysis of qualitative choice behavior. In P. Zarembka (ed.), \emph{Frontiers in Econometrics}, 105-142. Academic Press.
+
 Putter, H. and Spitoni, C. (2018). Non-parametric estimation of transition probabilities in non-Markov multi-state models: the landmark Aalen-Johansen estimator. \emph{Statistical Methods in Medical Research}, 27(7), 2081-2092.
 
 Titman, A. C. and Putter, H. (2022). General tests of the Markov property in multi-state models. \emph{Biostatistics}, 23(2), 380-396.
+
+van Houwelingen, H. C. (2007). Dynamic prediction by landmarking in event history analysis. \emph{Scandinavian Journal of Statistics}, 34(1), 70-85.
 }
 \seealso{
 \code{\link{markov_test}}, \code{\link{ckequations}}, \code{\link{compare_order}}

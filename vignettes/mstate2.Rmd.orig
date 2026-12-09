@@ -661,6 +661,7 @@ prognosis. The conclusions hold after Holm's adjustment.
 
 ```r
 LMAJ2(object, j, t, nsteps = 9, h = NULL, baseline = c("LMAJ", "Markov AJ"),
+      pool = FALSE, formula = NULL, newdata = NULL, min.events = 5,
       B = 200, conf.level = 0.95, min.n = 5, seed = NULL)
 ```
 
@@ -684,6 +685,19 @@ these patients.
 lm5 <- LMAJ2(d, j = "SP", t = 5, nsteps = 14, B = 200, seed = 1)
 lm5
 plot(lm5, state = "NIMV")
+```
+
+A single landmark uses few patients. `t` accepts several landmarks: with
+`pool = TRUE` the landmark data sets are stacked on the time since the
+landmark (van Houwelingen, 2007), which estimates the probabilities averaged
+over the landmarks and is much more precise when they do not change much with
+$t$. In a simulation, pooling five landmarks halved the width of the
+intervals and kept their coverage.
+
+```{r lmaj2-pool}
+lmp <- LMAJ2(d, j = "SP", t = 3:7, nsteps = 14, pool = TRUE, B = 200, seed = 1)
+lmp
+plot(lmp, state = "NIMV")
 ```
 
 # 7. Covariates
@@ -842,6 +856,22 @@ models competing transitions jointly (Tutz and Schmid, 2016). The binary
 cloglog models are easier to interpret as hazard ratios; the multinomial
 model is preferable for prediction.
 
+## Covariates without the Markov assumption: `LMAJ2(formula = )`
+
+`P2reg_all()` adjusts the second-order model for covariates. `LMAJ2()` does
+the same without assuming any Markov order: in the landmark subsample of each
+history, a multinomial logit with a free baseline for every day after the
+landmark and covariate effects is fitted for each state, and the predicted
+one-step matrices are multiplied as in the Aalen–Johansen estimator (the
+landmark approach with covariates of Hoff et al., 2019, in discrete time).
+With `formula = ~1` it is the estimator without covariates.
+
+```{r lmaj2-cov}
+lmc <- LMAJ2(dc, j = "SP", t = 5, nsteps = 14, B = 200, seed = 1,
+             formula = ~ ingreso_SP, newdata = data.frame(ingreso_SP = 0:1))
+subset(lmc$prob, state == "Death" & step %in% c(7, 14) & group != "Markov AJ")
+```
+
 # 8. First versus second order
 
 ## `as_tmat()`: the transition matrix for `mstate`
@@ -986,6 +1016,8 @@ ones on any of the 9 days; for those who were in `NSP`, the differences reach
 | Log-rank test of the order, stratified by time (default) | valid when probabilities change with time | Mantel and Haenszel (1959); Titman and Putter (2022) |
 | Likelihood-ratio and Wald tests of the order | classical tests of Markov order; heterogeneity of estimates | Anderson and Goodman (1957); Cochran (1954) |
 | Landmark Aalen–Johansen by history | no Markov assumption | Putter and Spitoni (2018) |
+| Several landmarks stacked | precision when the probabilities change little with the landmark | van Houwelingen (2007) |
+| Covariates in the landmark subsample | adjusted predictions without the Markov assumption | Hoff et al. (2019) |
 | Holm adjustment | many transitions tested at once | Holm (1979) |
 | First-order model from the same counts | maximum likelihood under $H_0$; isolates the effect of the order | Anderson and Goodman (1957) |
 | Cloglog hazard regression per destination | discrete-time analogue of Cox; valid marginal likelihoods | Prentice and Gloeckler (1978); Varin, Reid and Firth (2011) |
@@ -1043,6 +1075,10 @@ Chapman and Hall.
 Field, C. A. and Welsh, A. H. (2007). Bootstrapping clustered data. *Journal
 of the Royal Statistical Society: Series B*, 69(3), 369–390.
 
+Hoff, R., Putter, H., Mehlum, I. S. and Gran, J. M. (2019). Landmark
+estimation of transition probabilities in non-Markov multi-state models with
+covariates. *Lifetime Data Analysis*, 25(4), 660–680.
+
 Holm, S. (1979). A simple sequentially rejective multiple test procedure.
 *Scandinavian Journal of Statistics*, 6(2), 65–70.
 
@@ -1078,6 +1114,9 @@ multi-state models. *Biostatistics*, 23(2), 380–396.
 
 Tutz, G. and Schmid, M. (2016). *Modeling Discrete Time-to-Event Data*.
 Springer.
+
+van Houwelingen, H. C. (2007). Dynamic prediction by landmarking in event
+history analysis. *Scandinavian Journal of Statistics*, 34(1), 70–85.
 
 Varin, C., Reid, N. and Firth, D. (2011). An overview of composite likelihood
 methods. *Statistica Sinica*, 21(1), 5–42.

@@ -8,9 +8,11 @@
   x,
   state,
   groups = NULL,
+  landmark = NULL,
+  profile = NULL,
   col = NULL,
   ylim = c(0, 1),
-  xlab = "Time",
+  xlab = NULL,
   ylab = NULL,
   main = NULL,
   legend.pos = "topleft",
@@ -23,6 +25,10 @@
 \item{state}{Target state (label).}
 
 \item{groups}{Groups to draw (default: every history and the two first-order estimates).}
+
+\item{landmark}{Landmark to draw when there are several and they were not pooled (default: the first).}
+
+\item{profile}{Covariate profile to draw (a row name of \code{newdata}; default: the first).}
 
 \item{col}{Colours, one per group.}
 

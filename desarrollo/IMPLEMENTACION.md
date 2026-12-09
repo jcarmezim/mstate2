@@ -29,9 +29,10 @@ Se actualiza cada vez que se añade o modifica algo. Las simulaciones están en 
 10. [Cambio 8: `compare_order()` con bootstrap pareado y diferencias con IC](#10-cambio-8-compare_order-con-bootstrap-pareado-y-diferencias-con-ic)
 11. [Cambio 9: los intervalos de evolución, cuantificados](#11-cambio-9-los-intervalos-de-evolución-cuantificados)
 12. [Cambio 10: modelo multinomial en `P2reg()` y `P2reg_all()`](#12-cambio-10-modelo-multinomial-en-p2reg-y-p2reg_all)
-13. [Pendientes y próximos pasos](#13-pendientes-y-próximos-pasos)
-14. [Historial de cambios](#14-historial-de-cambios)
-15. [Referencias](#15-referencias)
+13. [Cambio 11: `LMAJ2()` con varios *landmarks* y con covariables](#13-cambio-11-lmaj2-con-varios-landmarks-y-con-covariables)
+14. [Pendientes y próximos pasos](#14-pendientes-y-próximos-pasos)
+15. [Historial de cambios](#15-historial-de-cambios)
+16. [Referencias](#16-referencias)
 
 ---
 
@@ -226,8 +227,7 @@ Los estimadores son insesgados. La cobertura es nominal a corto plazo y algo baj
 ### 4.5 Limitaciones
 
 - La varianza es mayor que la del modelo: solo se usan los pacientes del grupo en el *landmark*. Es el precio de no suponer nada.
-- Un único tiempo *landmark* por llamada. Agregar varios *landmarks* (por ejemplo, «todas las entradas en *j*») cambiaría la escala temporal (*clock-reset*) y queda como extensión.
-- Aún no admite covariables. La extensión natural es Hoff *et al.* (2019).
+- Varios *landmarks* y covariables: resueltos en el cambio 11 (§13).
 
 ---
 
@@ -422,19 +422,140 @@ El logit multinomial es el modelo estándar para una respuesta categórica con m
 
 ---
 
-## 13. Pendientes y próximos pasos
+## 13. Cambio 11: `LMAJ2()` con varios *landmarks* y con covariables
+
+**Argumentos nuevos:** `LMAJ2(..., pool = FALSE, formula = NULL, newdata = NULL, min.events = 5)`; `t` admite un vector. **Archivos:** `R/lmaj2.R`, `tests/testthat/test-lmaj2.R`, `desarrollo/simulaciones/sim_lmaj2_pool.R`, `desarrollo/simulaciones/sim_lmaj2_cov.R`.
+
+### 13.1 Motivación
+
+Era la limitación principal del §4.5: el estimador *landmark* usa solo los pacientes que están en $j$ en el tiempo $t$, de modo que su varianza es grande; y el plan (Obj. 2.2a) pide además ajustar por covariables. La extensión natural de ambas cosas es la de Hoff *et al.* (2019) para covariables y el apilamiento de *landmarks* de van Houwelingen (2007).
+
+> **Nota sobre las fuentes.** En esta sesión no se pudo acceder al texto de Hoff *et al.* (2019): la red del contenedor no permite Springer, PMC ni doi.org. Lo que se implementa se justifica abajo por sí mismo (argumento de Datta y Satten aplicado dentro del submuestreo *landmark*), y en la documentación se atribuye a Hoff *et al.* solo la idea general: ajustar modelos de regresión en el submuestreo *landmark* y combinarlos en probabilidades de transición. **Conviene comprobar con el artículo** qué estimadores proponen exactamente, para citarlo con precisión en la tesis.
+
+### 13.2 Varios *landmarks*
+
+Sea $\{t_1,\dots,t_L\}$ un conjunto de tiempos *landmark*.
+
+- **`pool = FALSE`** (por defecto). Se estima cada *landmark* por separado, como antes, pero con los **mismos remuestreos bootstrap** para todos, de modo que las estimaciones de distintos *landmarks* son comparables de forma pareada. `prob` y `diff` tienen una columna `landmark`.
+- **`pool = TRUE`**. Se apilan los conjuntos *landmark* en la escala del tiempo desde el *landmark*, $n = s - t_m$. Para cada grupo $\mathcal G$ (historia $h$, `"LMAJ"` o `"Markov AJ"`) los conteos de transición a $n$ pasos se suman sobre los *landmarks*,
+
+$$\hat T_{ab}(n)=\frac{\sum_m \#\{i\in\mathcal G_m:\ X_{i,t_m+n-1}=a,\ X_{i,t_m+n}=b\}}{\sum_m \#\{i\in\mathcal G_m:\ X_{i,t_m+n-1}=a,\ X_{i,t_m+n}\ \text{observado}\}},\qquad \hat P(n)=\prod_{u=1}^{n}\hat T(u),$$
+
+y se calcula un único estimador de Aalen–Johansen. Es el conjunto de datos *landmark* apilado (*stacked*) de van Houwelingen (2007). Estima $P(X_{t+n}=k\mid X_t=j, X_{t-1}=h)$ promediada sobre los *landmarks*, ponderada por los pacientes en riesgo, y es consistente para el valor común si esta probabilidad no cambia con $t$ en el rango de *landmarks* usado. Un paciente que está en $j$ en varios *landmarks* contribuye una vez por *landmark*. Esas contribuciones están correlacionadas, y el bootstrap por paciente lo tiene en cuenta porque remuestrea al paciente entero.
+
+**Cuándo usarlo.** Cuando interese la predicción «desde que el paciente está en $j$ con historia $h$», sin importar el día exacto, en una ventana de días en la que el pronóstico cambie poco. Si se sospecha que cambia con $t$, conviene estimar los *landmarks* por separado (`pool = FALSE`) y compararlos.
+
+**Validación.**
+
+- Exacta: un *landmark* dentro de una llamada con varios da exactamente lo mismo que la llamada con ese único *landmark*, y `pool = TRUE` con un solo *landmark* da la estimación sin agrupar.
+- Simulación (`sim_lmaj2_pool.R`; 200 réplicas, 400 pacientes, censura geométrica independiente, $B = 100$; cadena de segundo orden homogénea, así que la verdad no depende de $t$). Se compara un *landmark* ($t = 3$) con cinco agrupados ($t = 2,\dots,6$), para $P(X_{t+n}=C\mid X_t=B, X_{t-1}=h)$:
+
+| Celda | Verdad | Cobertura, 1 *landmark* | Cobertura, agrupado | Sesgo, 1 *landmark* | Sesgo, agrupado | Anchura, 1 *landmark* | Anchura, agrupado |
+|---|---|---|---|---|---|---|---|
+| h=A, n=1 | 0,400 | 0,940 | 0,935 | −0,003 | −0,004 | 0,262 | 0,132 |
+| h=A, n=2 | 0,520 | 0,930 | 0,930 | −0,005 | −0,003 | 0,271 | 0,138 |
+| h=A, n=3 | 0,616 | 0,960 | 0,945 | −0,008 | −0,005 | 0,272 | 0,137 |
+| h=A, n=4 | 0,693 | 0,945 | 0,945 | −0,011 | −0,005 | 0,264 | 0,134 |
+| h=B, n=1 | 0,200 | 0,930 | 0,935 | −0,006 | −0,002 | 0,154 | 0,073 |
+| h=B, n=2 | 0,360 | 0,925 | 0,920 | −0,004 | −0,003 | 0,190 | 0,116 |
+| h=B, n=3 | 0,488 | 0,900 | 0,945 | −0,003 | −0,003 | 0,203 | 0,142 |
+| h=B, n=4 | 0,590 | 0,910 | 0,945 | −0,005 | −0,002 | 0,208 | 0,156 |
+
+  **Lectura:** el agrupado mantiene la cobertura (0,92–0,945) y reduce la anchura de los intervalos **a la mitad** aproximadamente. Los dos son prácticamente insesgados.
+
+### 13.3 Covariables
+
+Para un vector de covariables basales $Z$ y unos perfiles (`newdata`), dentro de cada grupo $\mathcal G$ y para cada estado $a$ ocupado tras el *landmark*, el estado siguiente de los pacientes en riesgo en $a$ en el paso $n$ sigue un logit multinomial
+
+$$P(X_{t+n}=c\mid X_{t+n-1}=a,\ Z)=\frac{\exp\{\alpha_{ac}(n)+Z^\top\beta_{ac}\}}{\sum_{c'\in\mathcal O_a(n)}\exp\{\alpha_{ac'}(n)+Z^\top\beta_{ac'}\}},\qquad \beta_{aa}=0,$$
+
+donde:
+
+- $\alpha_{ac}(n)$ es una **línea base libre para cada paso**, la contrapartida discreta del riesgo basal no paramétrico de un modelo de Cox;
+- $\mathcal O_a(n)$ es el conjunto de destinos observados desde $a$ en el paso $n$. Los demás tienen probabilidad 0, igual que el estimador de Nelson–Aalen no pone masa donde no hay eventos. Así se evita la separación trivial de los pasos sin eventos;
+- los efectos $\beta_{ac}$ son comunes a los pasos, con «permanecer» como referencia.
+
+Las matrices de un paso predichas para cada perfil se multiplican como en Aalen–Johansen:
+
+$$\hat P(t,t+n\mid Z)=\prod_{u=1}^{n}\hat T(u\mid Z).$$
+
+**Ajuste.** Newton–Raphson ponderado, escrito como un logit condicional con conjuntos de elección (McFadden, 1974). Con $D_c$ el diseño del predictor lineal del destino $c$:
+
+- el *score* es $\sum_c D_c^\top\{w(y_c-p_c)\}$;
+- la información es $\sum_c D_c^\top\operatorname{diag}(wp_c)D_c-\bar D^\top\operatorname{diag}(w)\bar D$, con $\bar D=\sum_c p_cD_c$.
+
+Los pesos $w$ son los recuentos bootstrap: cada réplica reajusta los modelos.
+
+**Reglas para muestras pequeñas.**
+
+- Solo se estiman efectos de covariables para los destinos con al menos `min.events` movimientos en el grupo. Los demás tienen $\beta=0$, solo línea base, como hace `P2reg_all()` (§6).
+- Las covariables constantes en un grupo no son estimables allí. Se eliminan y se informan en `notes` y en `print()`, por ejemplo una covariable que solo toma un valor entre los pacientes de una historia.
+- La separación (cuasi)completa se detecta (coeficientes con $|\beta|>15$ o falta de convergencia) y se avisa indicando el grupo y la transición.
+
+**Justificación.**
+
+1. **Sin covariables es exactamente el estimador anterior.** Sin efectos $\beta$, el estimador de máxima verosimilitud de $\alpha_{ac}(n)$ da las proporciones empíricas de cada paso, que son las matrices del Aalen–Johansen discreto. Por tanto, `formula = ~1` reproduce `LMAJ2()` sin covariables (verificado hasta $10^{-10}$).
+2. **Validez sin Markov.** Los modelos son **parcialmente condicionales**: condicionan en el estado del paso anterior y en $Z$, pero no en el resto del pasado. Datta y Satten (2001) muestran que, sin covariables, el producto de las matrices de transición *marginales* (no condicionadas al pasado) estima correctamente las probabilidades de ocupación aunque el proceso no sea de Markov. Dentro del submuestreo *landmark*, eso da las probabilidades de transición desde $(t, j, h)$ (Putter y Spitoni, 2018). El mismo argumento, aplicado condicionalmente a $Z$, requiere que el modelo de las probabilidades de transición parcialmente condicionales dado $Z$ esté **bien especificado**. Es el precio de usar un modelo para incluir covariables continuas.
+3. **Por qué logit multinomial y no Cox.** En tiempo discreto, con muchos empates, el modelo de Cox sufre el problema del §8.4. El logit multinomial con línea base por paso es la contrapartida discreta natural (Tutz y Schmid, 2016) y garantiza que cada fila predicha sea una distribución de probabilidad.
+4. **Alternativa sin modelo para covariables categóricas:** estratificar, aplicando `LMAJ2()` a `prep2()` del subconjunto de cada nivel.
+
+**Validación.**
+
+- Exacta: `formula = ~1` coincide con el estimador sin covariables; las probabilidades de cada perfil, grupo y paso suman 1.
+- Con un modelo verdadero de la clase (cadena de segundo orden en la que $Z$ actúa sobre el logit de B → C con el mismo efecto en cada paso), con 8000 pacientes las estimaciones coinciden con las verdaderas de Chapman–Kolmogorov para $z=-1, 0, 1$ (diferencia máxima 0,015).
+- Cobertura (`sim_lmaj2_cov.R`; 200 réplicas, 600 pacientes, censura independiente, $B = 100$):
+
+| Celda | Verdad | Cobertura | Sesgo | Anchura |
+|---|---|---|---|---|
+| z=-1 h=A n=1 | 0,268 | 0,920 | −0,0076 | 0,255 |
+| z=-1 h=A n=2 | 0,598 | 0,930 | −0,0135 | 0,336 |
+| z=-1 h=A n=3 | 0,780 | 0,900 | −0,0049 | 0,296 |
+| z=-1 h=A n=4 | 0,879 | 0,905 | −0,0010 | 0,224 |
+| z=-1 h=B n=1 | 0,452 | 0,955 | −0,0107 | 0,259 |
+| z=-1 h=B n=2 | 0,699 | 0,930 | −0,0088 | 0,261 |
+| z=-1 h=B n=3 | 0,835 | 0,930 | −0,0027 | 0,216 |
+| z=-1 h=B n=4 | 0,910 | 0,910 | 0,0029 | 0,162 |
+| z=0 h=A n=1 | 0,400 | 0,885 | −0,0081 | 0,230 |
+| z=0 h=A n=2 | 0,760 | 0,905 | −0,0083 | 0,207 |
+| z=0 h=A n=3 | 0,904 | 0,900 | −0,0019 | 0,138 |
+| z=0 h=A n=4 | 0,962 | 0,870 | −0,0017 | 0,083 |
+| z=0 h=B n=1 | 0,600 | 0,930 | −0,0030 | 0,205 |
+| z=0 h=B n=2 | 0,840 | 0,910 | −0,0005 | 0,154 |
+| z=0 h=B n=3 | 0,936 | 0,920 | 0,0007 | 0,096 |
+| z=0 h=B n=4 | 0,974 | 0,900 | 0,0006 | 0,057 |
+| z=1 h=A n=1 | 0,548 | 0,910 | −0,0048 | 0,299 |
+| z=1 h=A n=2 | 0,879 | 0,900 | −0,0081 | 0,184 |
+| z=1 h=A n=3 | 0,968 | 0,880 | −0,0041 | 0,086 |
+| z=1 h=A n=4 | 0,991 | 0,885 | −0,0032 | 0,042 |
+| z=1 h=B n=1 | 0,732 | 0,910 | 0,0009 | 0,238 |
+| z=1 h=B n=2 | 0,928 | 0,880 | −0,0018 | 0,127 |
+| z=1 h=B n=3 | 0,981 | 0,900 | −0,0023 | 0,059 |
+| z=1 h=B n=4 | 0,995 | 0,905 | −0,0017 | 0,028 |
+
+  **Lectura:** el estimador es prácticamente insesgado (sesgo absoluto medio 0,004, máximo 0,014), pero los intervalos percentiles cubren algo menos de lo nominal: 0,87–0,955, media 0,907. Las causas probables son el tamaño pequeño de los grupos de historia (con 600 pacientes, unos pocos cientos en B en $t = 3$), las probabilidades cercanas a 1 en los pasos largos (donde los intervalos percentiles de una proporción son conocidamente cortos) y el uso de solo $B = 100$ réplicas, que hace inestable el cuantil del 2,5%. (En curso: la misma simulación con 1500 pacientes y $B = 200$, para comprobar si la cobertura se acerca a 0,95 al crecer la muestra.)
+
+### 13.4 Limitaciones
+
+- Las covariables deben ser **basales** (constantes en el tiempo). Las dependientes del tiempo requerirían modelarlas conjuntamente.
+- Con covariables, el estimador depende de que el modelo parcialmente condicional esté bien especificado: efectos comunes a los pasos y lineales en el logit. Se puede relajar con interacciones en la fórmula (por ejemplo `~ z + I(z^2)`), pero no con interacciones con el paso, que por ahora no se admiten.
+- Con historias pequeñas y covariables, aparecen fácilmente covariables constantes y separación. La función lo avisa, pero la solución es reducir la fórmula o agrupar *landmarks*.
+- Agrupar *landmarks* y covariables a la vez es posible, pero supone que tanto la línea base como los efectos son comunes a los *landmarks*. Añadir el tiempo *landmark* como covariable (el «supermodelo» de van Houwelingen, 2007) queda como extensión.
+
+---
+
+## 14. Pendientes y próximos pasos
 
 Ordenados por prioridad para la tesis:
 
 1. **Regenerar las viñetas con DIVINE.** Las fuentes (`vignettes/mstate2.Rmd.orig` y `reference.Rmd.orig`) ya incluyen el test log-rank, `LMAJ2()`, el multinomial y `as_msdata()` con la comparación con *mstate*. Los bloques nuevos se han comprobado con una cohorte simulada con los mismos estados, pero los datos de DIVINE no están en este contenedor. Ejecutar `MSTATE2_DIVINE_DATA=/ruta/MSM_Data.RData Rscript vignettes/precompile.R` y revisar la frase marcada con un comentario en la sección del test (sus conclusiones se escribieron para el LRT).
 2. **`R CMD check --as-cran`** con *mstate*, *nnet* y *sandwich* instalados, y envío a CRAN.
-3. **`LMAJ2()` con varios *landmarks* y con covariables** (Hoff *et al.*, 2019).
+3. **Comprobar el método de Hoff *et al.* (2019)** con el artículo y ajustar la cita (§13.1). Valorar el «supermodelo» *landmark* con el tiempo como covariable.
 4. **Aplicación a STRIVE** (Obj. 2): 11 transiciones; usar `markov_test()` (log-rank), `LMAJ2()` y, para el primer orden con *mstate*, empates de Breslow (§8.4).
 5. Valorar si `compare2()` debe usar intervalos bootstrap por defecto (§11). Ahora no se cambia para no alterar la reproducción del artículo.
 
 ---
 
-## 14. Historial de cambios
+## 15. Historial de cambios
 
 | Fecha | Cambio | Archivos principales |
 |---|---|---|
@@ -450,6 +571,7 @@ Ordenados por prioridad para la tesis:
 | 2026-12-09 | Documentación cuantificada de los intervalos de evolución | `R/ckequations.R`, `R/compare2.R`, `desarrollo/simulaciones/sim_evolution.R` |
 | 2026-12-09 | `model = "multinomial"` en `P2reg()` y `P2reg_all()` | `R/P2reg.R` |
 | 2026-12-09 | Versión 0.1.0.9000; viñetas, NEWS y pkgdown actualizados | `DESCRIPTION`, `vignettes/`, `NEWS.md`, `_pkgdown.yml` |
+| 2026-12-09 | `LMAJ2()`: varios *landmarks* (`pool`) y covariables (`formula`, `newdata`) | `R/lmaj2.R`, `desarrollo/simulaciones/sim_lmaj2_pool.R`, `sim_lmaj2_cov.R` |
 
 **Cómo reproducir las simulaciones** (desde la raíz del paquete; `R_REPS` controla el número de réplicas):
 
@@ -473,9 +595,17 @@ Rscript desarrollo/simulaciones/sim_evolution.R
 Rscript desarrollo/simulaciones/sim_vs_MarkovTest.R
 ```
 
+```bash
+Rscript desarrollo/simulaciones/sim_lmaj2_pool.R
+```
+
+```bash
+Rscript desarrollo/simulaciones/sim_lmaj2_cov.R
+```
+
 ---
 
-## 15. Referencias
+## 16. Referencias
 
 - Aalen, O. O. y Johansen, S. (1978). An empirical transition matrix for non-homogeneous Markov chains based on censored observations. *Scandinavian Journal of Statistics*, 5(3), 141–150.
 - Agresti, A. (2013). *Categorical Data Analysis* (3.ª ed.). Wiley.
@@ -495,6 +625,7 @@ Rscript desarrollo/simulaciones/sim_vs_MarkovTest.R
 - Landis, J. R., Heyman, E. R. y Koch, G. G. (1978). Average partial association in three-way contingency tables: a review and discussion of alternative tests. *International Statistical Review*, 46(3), 237–254.
 - Mantel, N. (1966). Evaluation of survival data and two new rank order statistics arising in its consideration. *Cancer Chemotherapy Reports*, 50(3), 163–170.
 - Mantel, N. y Haenszel, W. (1959). Statistical aspects of the analysis of data from retrospective studies of disease. *Journal of the National Cancer Institute*, 22(4), 719–748.
+- McFadden, D. (1974). Conditional logit analysis of qualitative choice behavior. En P. Zarembka (ed.), *Frontiers in Econometrics*, 105–142. Academic Press.
 - Najera-Zuloaga, J., Besalú, M. y Gómez Melis, G. (2025). Second-order Markov multistate models: nonparametric estimation and inference. Manuscrito enviado.
 - Peduzzi, P., Concato, J., Kemper, E., Holford, T. R. y Feinstein, A. R. (1996). A simulation study of the number of events per variable in logistic regression analysis. *Journal of Clinical Epidemiology*, 49(12), 1373–1379.
 - Putter, H. y Spitoni, C. (2018). Non-parametric estimation of transition probabilities in non-Markov multi-state models: the landmark Aalen–Johansen estimator. *Statistical Methods in Medical Research*, 27(7), 2081–2092. doi:10.1177/0962280216674497
@@ -504,6 +635,7 @@ Rscript desarrollo/simulaciones/sim_vs_MarkovTest.R
 - Therneau, T. M. y Grambsch, P. M. (2000). *Modeling Survival Data: Extending the Cox Model*. Springer.
 - Titman, A. C. y Putter, H. (2022). General tests of the Markov property in multi-state models. *Biostatistics*, 23(2), 380–396. doi:10.1093/biostatistics/kxaa030
 - Tutz, G. y Schmid, M. (2016). *Modeling Discrete Time-to-Event Data*. Springer.
+- van Houwelingen, H. C. (2007). Dynamic prediction by landmarking in event history analysis. *Scandinavian Journal of Statistics*, 34(1), 70–85.
 - Venables, W. N. y Ripley, B. D. (2002). *Modern Applied Statistics with S* (4.ª ed.). Springer.
 - Vittinghoff, E. y McCulloch, C. E. (2007). Relaxing the rule of ten events per variable in logistic and Cox regression. *American Journal of Epidemiology*, 165(6), 710–718.
 - Zeileis, A., Köll, S. y Graham, N. (2020). Various versatile variances: an object-oriented implementation of clustered covariances in R. *Journal of Statistical Software*, 95(1), 1–36.

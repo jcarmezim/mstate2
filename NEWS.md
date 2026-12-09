@@ -3,6 +3,15 @@
 Extensions beyond the methods paper, rebuilt on the current version of the
 package:
 
+* `LMAJ2()` accepts several landmark times (`t` a vector), estimated
+  separately from the same bootstrap resamples or, with `pool = TRUE`,
+  stacked on the time since the landmark (van Houwelingen, 2007), which
+  halved the width of the intervals in simulation; and baseline covariates
+  (`formula`, `newdata`), through multinomial logit models with a free
+  baseline for every step fitted in the landmark subsample (the landmark
+  approach with covariates of Hoff et al., 2019, in discrete time). `prob`
+  and `diff` gain the columns `landmark` (and `profile`), and `boot` is now a
+  matrix with one row per row of `prob`.
 * `as_msdata()`: converts the daily panel of a `prep2()` object into an
   `mstate::msdata` data frame (the state of day t occupies [t, t + 1)), so
   that `mstate::coxph`/`msfit()`/`probtrans()`/`LMAJ()` can be run on the
