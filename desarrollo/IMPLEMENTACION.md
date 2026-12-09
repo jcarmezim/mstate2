@@ -30,9 +30,10 @@ Se actualiza cada vez que se añade o modifica algo. Las simulaciones están en 
 11. [Cambio 9: los intervalos de evolución, cuantificados](#11-cambio-9-los-intervalos-de-evolución-cuantificados)
 12. [Cambio 10: modelo multinomial en `P2reg()` y `P2reg_all()`](#12-cambio-10-modelo-multinomial-en-p2reg-y-p2reg_all)
 13. [Cambio 11: `LMAJ2()` con varios *landmarks* y con covariables](#13-cambio-11-lmaj2-con-varios-landmarks-y-con-covariables)
-14. [Pendientes y próximos pasos](#14-pendientes-y-próximos-pasos)
-15. [Historial de cambios](#15-historial-de-cambios)
-16. [Referencias](#16-referencias)
+14. [Cambio 12: supermodelo *landmark* (`landmark` y `step` en la fórmula de `LMAJ2()`)](#14-cambio-12-supermodelo-landmark-landmark-y-step-en-la-fórmula-de-lmaj2)
+15. [Pendientes y próximos pasos](#15-pendientes-y-próximos-pasos)
+16. [Historial de cambios](#16-historial-de-cambios)
+17. [Referencias](#17-referencias)
 
 ---
 
@@ -539,25 +540,99 @@ Los pesos $w$ son los recuentos bootstrap: cada réplica reajusta los modelos.
 ### 13.4 Limitaciones
 
 - Las covariables deben ser **basales** (constantes en el tiempo). Las dependientes del tiempo requerirían modelarlas conjuntamente.
-- Con covariables, el estimador depende de que el modelo parcialmente condicional esté bien especificado: efectos comunes a los pasos y lineales en el logit. Se puede relajar con interacciones en la fórmula (por ejemplo `~ z + I(z^2)`), pero no con interacciones con el paso, que por ahora no se admiten.
+- Con covariables, el estimador depende de que el modelo parcialmente condicional esté bien especificado: efectos comunes a los pasos y lineales en el logit. Se puede relajar con términos en la fórmula (por ejemplo `~ z + I(z^2)`) y, desde el cambio 12 (§14), con interacciones con el paso (`~ z * step`).
 - Con historias pequeñas y covariables, aparecen fácilmente covariables constantes y separación. La función lo avisa, pero la solución es reducir la fórmula o agrupar *landmarks*.
-- Agrupar *landmarks* y covariables a la vez es posible, pero supone que tanto la línea base como los efectos son comunes a los *landmarks*. Añadir el tiempo *landmark* como covariable (el «supermodelo» de van Houwelingen, 2007) queda como extensión.
+- Agrupar *landmarks* y covariables a la vez es posible, pero supone que tanto la línea base como los efectos son comunes a los *landmarks*. El tiempo *landmark* como covariable (el «supermodelo» de van Houwelingen, 2007) se añade en el cambio 12 (§14).
+
+## 14. Cambio 12: supermodelo *landmark* (`landmark` y `step` en la fórmula de `LMAJ2()`)
+
+**Argumentos:** sin argumentos nuevos; la `formula` de `LMAJ2()` admite dos variables especiales, `landmark` y `step`. **Archivos:** `R/lmaj2.R`, `tests/testthat/test-lmaj2.R`, `desarrollo/simulaciones/sim_lmaj2_super.R`.
+
+### 14.1 Motivación
+
+Agrupar *landmarks* (`pool = TRUE`, §13.2) solo es consistente si $P(X_{t+n}=k\mid X_t=j, X_{t-1}=h)$ no cambia con el día *landmark* $t$. En una UCI esto es dudoso: el pronóstico de un paciente que sigue con soporte el día 8 no es el del que lo está el día 3. Estimar cada *landmark* por separado evita el supuesto, pero pierde la precisión del agrupado. La solución clásica es el **supermodelo *landmark*** de van Houwelingen (2007; van Houwelingen y Putter, 2012, cap. 7): se ajusta un único modelo a los datos apilados con el tiempo *landmark* $t_m$ como covariable, de modo que la predicción puede cambiar suavemente con $t_m$ sin estimar cada *landmark* por separado.
+
+La misma construcción resuelve la otra limitación del §13.4: los efectos de las covariables eran comunes a todos los pasos. Con el paso desde el *landmark* como variable, las interacciones `z:step` dan efectos que cambian con el tiempo (los «efectos dependientes del tiempo» del supermodelo).
+
+### 14.2 Definición
+
+En el conjunto apilado, la fila de un paciente en el paso $n$ desde el *landmark* $t_m$ tiene dos variables nuevas: `landmark` $= t_m$ y `step` $= n$. El modelo de cada grupo y estado de partida es el del §13.3,
+
+$$P(X_{t_m+n}=c\mid X_{t_m+n-1}=a,\ Z,\ t_m)=\frac{\exp\{\alpha_{ac}(n)+x(Z,t_m,n)^\top\beta_{ac}\}}{\sum_{c'}\exp\{\alpha_{ac'}(n)+x(Z,t_m,n)^\top\beta_{ac'}\}},$$
+
+donde $x(Z,t_m,n)$ es la fila del diseño de la fórmula. Las reglas son:
+
+- **`landmark`** solo se admite con `pool = TRUE` y varios *landmarks* (con uno solo es constante y no identificable). `newdata` debe dar los tiempos *landmark* para los que se predice; la columna `time` de `prob` es entonces el *landmark* del perfil más el paso. Admite cualquier función: `~ landmark`, `~ landmark + I(landmark^2)`, `~ splines::ns(landmark, 2)`. Para las bases de *splines* la predicción usa los nodos de los datos (se reutilizan los `predvars` del `model.frame`).
+- **`step`** se admite siempre. Los términos que dependen **solo** del paso son redundantes con la línea base $\alpha_{ac}(n)$, que ya es libre para cada paso; se eliminan sin aviso. Las interacciones (`~ z * step`, `~ z + z:log(step)`) son estimables. `newdata` no debe contener `step`: cada perfil se predice en todos los pasos, con el diseño evaluado en cada paso (internamente, una matriz perfiles × pasos × columnas).
+- Los nombres `landmark` y `step` quedan reservados: si una covariable del objeto se llama así, se pide renombrarla.
+
+**Identificabilidad.** Antes, las columnas no estimables se detectaban como «constantes en el grupo». Ahora se usa una descomposición QR con pivotaje del diseño ponderado $[\,\mathbf 1\{n=1\},\dots,\mathbf 1\{n=N\},\ X\,]$ (indicadoras de paso primero): una columna de $X$ que queda fuera del rango es constante, función del paso o colineal con otras, y se elimina (efecto 0) en ese grupo y estado de partida. Se informa en `notes` con `issue = "not estimable"` (antes `"constant"`), salvo los términos que solo dependen del paso.
+
+**Por qué un efecto lineal del calendario está bien especificado con `~ landmark`.** Si la log-odds de un movimiento cambia linealmente con el día de calendario $u=t_m+n$, $\eta=q+\gamma u$, entonces $\gamma u=\gamma t_m+\gamma n$. La parte $\gamma n$ la absorbe $\alpha_{ac}(n)$, y queda $\gamma t_m$, que es exactamente `~ landmark`. Un efecto no lineal del calendario necesitaría `~ splines::ns(landmark, k)` o la interacción `landmark:step`.
+
+**Validez.** Es el mismo argumento del §13.3: el producto de las matrices predichas estima $P(X_{t+n}=k\mid X_t=j,X_{t-1}=h,Z)$ sin el supuesto de Markov si los modelos parcialmente condicionales están bien especificados. Ahora también se admite que dependan del día *landmark*, lo que relaja el supuesto que justificaba el agrupado.
+
+### 14.3 Validación
+
+- **Exacta.** `~ step` da exactamente lo mismo que `~ 1` (el término lo absorbe la línea base y no genera notas). Todos los perfiles dan distribuciones de probabilidad en cada paso, también con `~ landmark * step`.
+- **Test** (`test-lmaj2.R`; 4000 pacientes, $\gamma=0{,}3$). El supermodelo evaluado en $t=5$ recupera la verdad con error máximo menor que 0,04; el agrupado sin covariable tiene un sesgo medio absoluto al menos 0,02 mayor. Un *landmark* anterior da menos riesgo, como debe ser.
+- **Simulación** (`sim_lmaj2_super.R`). Cadena de segundo orden no homogénea: $A\to B$ con probabilidad 0,3; $\operatorname{logit}P(B\to C\mid X_{u-2}=h)=q_h+\gamma(u-5)$, con $P=0{,}35$ si $h=A$ y $0{,}20$ si $h=B$ en $u=5$. Censura geométrica (0,06) a partir del día 3. 600 pacientes, $B=100$, 200 réplicas. Objetivo: $P(X_{5+n}=C\mid X_5=B, X_4=h)$, $n=1,\dots,4$. La verdad se obtiene por propagación exacta en pares. Se comparan: un *landmark* ($t=5$); *landmarks* $2,\dots,8$ agrupados sin covariable; y el supermodelo `~ landmark` evaluado en `landmark = 5`.
+
+**Con efecto del calendario** ($\gamma=0{,}15$; `res_lmaj2_super_g0.15.rds`):
+
+| Celda | Verdad | Cob. 1 *lm* | Cob. agrupado | Cob. supermodelo | Sesgo 1 *lm* | Sesgo agrupado | Sesgo supermodelo | Anchura 1 *lm* | Anchura agrupado | Anchura supermodelo |
+|---|---|---|---|---|---|---|---|---|---|---|
+| h=A, n=1 | 0,385 | 0,940 | **0,485** | 0,970 | 0,002 | **−0,048** | 0,002 | 0,310 | 0,095 | 0,119 |
+| h=A, n=2 | 0,540 | 0,935 | **0,335** | 0,955 | 0,002 | **−0,062** | 0,003 | 0,316 | 0,101 | 0,130 |
+| h=A, n=3 | 0,670 | 0,935 | **0,250** | 0,940 | 0,003 | **−0,068** | 0,004 | 0,305 | 0,102 | 0,129 |
+| h=A, n=4 | 0,773 | 0,910 | **0,230** | 0,915 | 0,002 | **−0,067** | 0,004 | 0,275 | 0,096 | 0,115 |
+| h=B, n=1 | 0,225 | 0,910 | 0,915 | 0,910 | 0,001 | −0,002 | 0,002 | 0,115 | 0,045 | 0,049 |
+| h=B, n=2 | 0,421 | 0,905 | 0,950 | 0,925 | 0,006 | −0,006 | 0,004 | 0,139 | 0,071 | 0,079 |
+| h=B, n=3 | 0,584 | 0,915 | 0,920 | 0,940 | 0,006 | −0,010 | 0,005 | 0,141 | 0,084 | 0,095 |
+| h=B, n=4 | 0,714 | 0,930 | 0,895 | 0,945 | 0,003 | −0,013 | 0,004 | 0,133 | 0,086 | 0,098 |
+
+**Sin efecto del calendario** ($\gamma=0$, cadena homogénea; `res_lmaj2_super_g0.rds`):
+
+| Celda | Verdad | Cob. 1 *lm* | Cob. agrupado | Cob. supermodelo | Sesgo 1 *lm* | Sesgo agrupado | Sesgo supermodelo | Anchura 1 *lm* | Anchura agrupado | Anchura supermodelo |
+|---|---|---|---|---|---|---|---|---|---|---|
+| h=A, n=1 | 0,350 | 0,930 | 0,910 | 0,940 | 0,000 | −0,004 | −0,004 | 0,306 | 0,096 | 0,116 |
+| h=A, n=2 | 0,480 | 0,920 | 0,960 | 0,935 | −0,005 | −0,003 | −0,003 | 0,324 | 0,103 | 0,129 |
+| h=A, n=3 | 0,584 | 0,900 | 0,940 | 0,935 | −0,003 | 0,001 | 0,001 | 0,324 | 0,102 | 0,134 |
+| h=A, n=4 | 0,667 | 0,920 | 0,930 | 0,905 | 0,002 | 0,001 | 0,001 | 0,314 | 0,099 | 0,132 |
+| h=B, n=1 | 0,200 | 0,920 | 0,940 | 0,940 | 0,002 | 0,002 | 0,002 | 0,116 | 0,048 | 0,048 |
+| h=B, n=2 | 0,360 | 0,910 | 0,900 | 0,910 | 0,006 | 0,003 | 0,003 | 0,143 | 0,077 | 0,078 |
+| h=B, n=3 | 0,488 | 0,930 | 0,915 | 0,930 | 0,003 | 0,004 | 0,003 | 0,151 | 0,095 | 0,097 |
+| h=B, n=4 | 0,590 | 0,950 | 0,920 | 0,920 | 0,001 | 0,003 | 0,003 | 0,150 | 0,105 | 0,107 |
+
+  **Lectura.**
+
+  - Cuando el pronóstico cambia con el día, el agrupado simple está **sesgado** (hasta −0,07) y su cobertura se hunde hasta 0,23 en la historia $h=A$. El sesgo es mayor en $h=A$ porque las llegadas desde $A$ se concentran en los *landmarks* tempranos, de menor riesgo: el promedio ponderado por los pacientes en riesgo se aleja del día 5. Es exactamente el riesgo que el §13.2 advertía.
+  - El supermodelo corrige el sesgo (máximo 0,005), recupera la cobertura nominal (0,91–0,97) y mantiene la mayor parte de la ganancia de precisión: sus intervalos son un 15–30% más anchos que los del agrupado, pero entre un 30% y un 60% más estrechos que los de un solo *landmark*.
+  - Sin efecto del calendario, el supermodelo apenas cuesta: es insesgado, con anchuras similares a las del agrupado en $h=B$ y algo mayores en $h=A$.
+
+  **Recomendación:** con varios *landmarks*, usar por defecto el supermodelo `~ landmark` (o una forma flexible) en lugar del agrupado simple. Reservar `pool = TRUE` sin covariable para ventanas de días en las que se haya comprobado que el pronóstico es estable.
+
+### 14.4 Limitaciones
+
+- El supermodelo supone que el efecto del día *landmark* tiene la forma indicada en la fórmula (lineal por defecto). Conviene comprobarlo comparando con las estimaciones por *landmark* separadas (`pool = FALSE`), o con una forma más flexible (`ns(landmark, 2)`).
+- Solo usa el *landmark* como covariable de los modelos de transición; no es el supermodelo de Cox de van Houwelingen (2007) para un único evento, sino su análogo en tiempo discreto para probabilidades de transición multiestado.
+- Las interacciones con `step` multiplican los parámetros por estado de partida; con historias pequeñas aparece fácilmente separación (se avisa).
 
 ---
 
-## 14. Pendientes y próximos pasos
+## 15. Pendientes y próximos pasos
 
 Ordenados por prioridad para la tesis:
 
-1. **Regenerar las viñetas con DIVINE.** Las fuentes (`vignettes/mstate2.Rmd.orig` y `reference.Rmd.orig`) ya incluyen el test log-rank, `LMAJ2()`, el multinomial y `as_msdata()` con la comparación con *mstate*. Los bloques nuevos se han comprobado con una cohorte simulada con los mismos estados, pero los datos de DIVINE no están en este contenedor. Ejecutar `MSTATE2_DIVINE_DATA=/ruta/MSM_Data.RData Rscript vignettes/precompile.R` y revisar la frase marcada con un comentario en la sección del test (sus conclusiones se escribieron para el LRT).
-2. **`R CMD check --as-cran`** con *mstate*, *nnet* y *sandwich* instalados, y envío a CRAN.
-3. **Comprobar el método de Hoff *et al.* (2019)** con el artículo y ajustar la cita (§13.1). Valorar el «supermodelo» *landmark* con el tiempo como covariable.
-4. **Aplicación a STRIVE** (Obj. 2): 11 transiciones; usar `markov_test()` (log-rank), `LMAJ2()` y, para el primer orden con *mstate*, empates de Breslow (§8.4).
+1. **Regenerar las viñetas con DIVINE.** Las fuentes (`vignettes/mstate2.Rmd.orig` y `reference.Rmd.orig`) ya incluyen el test log-rank, `LMAJ2()` (con covariables y supermodelo), el multinomial y `as_msdata()` con la comparación con *mstate*. Los datos de DIVINE no están en este contenedor. Ejecutar `MSTATE2_DIVINE_DATA=/ruta/MSM_Data.RData Rscript vignettes/precompile.R` y revisar la frase marcada con un comentario en la sección del test (sus conclusiones se escribieron para el LRT).
+2. **Envío a CRAN.** `R CMD check --as-cran` (construyendo las viñetas, sin manual PDF) queda en 2 WARNING y 2 NOTE, todos del entorno o esperables: el contenedor no tiene el *locale* `en_US.UTF-8`, ni `qpdf`, ni `pdflatex`, ni red para verificar la hora; y la versión de desarrollo `0.1.0.9000`. Tests (2 min) y ejemplos pasan. Antes de enviar: subir la versión (p. ej. 0.2.0), regenerar las viñetas con DIVINE y repetir el check en una máquina con LaTeX y `qpdf` (o con `rhub`/win-builder).
+3. **Comprobar el método de Hoff *et al.* (2019)** con el artículo y ajustar la cita (§13.1). La red del contenedor no permite acceder a la editorial.
+4. **Aplicación a STRIVE** (Obj. 2): 11 transiciones; usar `markov_test()` (log-rank), `LMAJ2()` con supermodelo y, para el primer orden con *mstate*, empates de Breslow (§8.4).
 5. Valorar si `compare2()` debe usar intervalos bootstrap por defecto (§11). Ahora no se cambia para no alterar la reproducción del artículo.
 
 ---
 
-## 15. Historial de cambios
+## 16. Historial de cambios
 
 | Fecha | Cambio | Archivos principales |
 |---|---|---|
@@ -574,6 +649,7 @@ Ordenados por prioridad para la tesis:
 | 2026-12-09 | `model = "multinomial"` en `P2reg()` y `P2reg_all()` | `R/P2reg.R` |
 | 2026-12-09 | Versión 0.1.0.9000; viñetas, NEWS y pkgdown actualizados | `DESCRIPTION`, `vignettes/`, `NEWS.md`, `_pkgdown.yml` |
 | 2026-12-09 | `LMAJ2()`: varios *landmarks* (`pool`) y covariables (`formula`, `newdata`) | `R/lmaj2.R`, `desarrollo/simulaciones/sim_lmaj2_pool.R`, `sim_lmaj2_cov.R` |
+| 2026-12-09 | `LMAJ2()`: supermodelo *landmark* (`landmark`, `step` en la fórmula); detección de columnas no estimables por QR; `R CMD check --as-cran` | `R/lmaj2.R`, `desarrollo/simulaciones/sim_lmaj2_super.R` |
 
 **Cómo reproducir las simulaciones** (desde la raíz del paquete; `R_REPS` controla el número de réplicas):
 
@@ -605,9 +681,17 @@ Rscript desarrollo/simulaciones/sim_lmaj2_pool.R
 Rscript desarrollo/simulaciones/sim_lmaj2_cov.R
 ```
 
+```bash
+GAMMA=0.15 Rscript desarrollo/simulaciones/sim_lmaj2_super.R
+```
+
+```bash
+GAMMA=0 Rscript desarrollo/simulaciones/sim_lmaj2_super.R
+```
+
 ---
 
-## 16. Referencias
+## 17. Referencias
 
 - Aalen, O. O. y Johansen, S. (1978). An empirical transition matrix for non-homogeneous Markov chains based on censored observations. *Scandinavian Journal of Statistics*, 5(3), 141–150.
 - Agresti, A. (2013). *Categorical Data Analysis* (3.ª ed.). Wiley.
@@ -638,6 +722,7 @@ Rscript desarrollo/simulaciones/sim_lmaj2_cov.R
 - Titman, A. C. y Putter, H. (2022). General tests of the Markov property in multi-state models. *Biostatistics*, 23(2), 380–396. doi:10.1093/biostatistics/kxaa030
 - Tutz, G. y Schmid, M. (2016). *Modeling Discrete Time-to-Event Data*. Springer.
 - van Houwelingen, H. C. (2007). Dynamic prediction by landmarking in event history analysis. *Scandinavian Journal of Statistics*, 34(1), 70–85.
+- van Houwelingen, H. C. y Putter, H. (2012). *Dynamic Prediction in Clinical Survival Analysis*. Chapman & Hall/CRC.
 - Venables, W. N. y Ripley, B. D. (2002). *Modern Applied Statistics with S* (4.ª ed.). Springer.
 - Vittinghoff, E. y McCulloch, C. E. (2007). Relaxing the rule of ten events per variable in logistic and Cox regression. *American Journal of Epidemiology*, 165(6), 710–718.
 - Zeileis, A., Köll, S. y Graham, N. (2020). Various versatile variances: an object-oriented implementation of clustered covariances in R. *Journal of Statistical Software*, 95(1), 1–36.

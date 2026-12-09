@@ -872,6 +872,20 @@ lmc <- LMAJ2(dc, j = "SP", t = 5, nsteps = 14, B = 200, seed = 1,
 subset(lmc$prob, state == "Death" & step %in% c(7, 14) & group != "Markov AJ")
 ```
 
+Pooling several landmarks (`pool = TRUE`) assumes that the landmark
+probabilities do not change with the landmark day. The *landmark supermodel*
+(van Houwelingen, 2007) relaxes it: the landmark day enters the formula as the
+special variable `landmark`, so the pooled estimate can drift with it, and
+predictions are given for the landmark days in `newdata`. The special variable
+`step` (days since the landmark) allows covariate effects that change with
+time, e.g. `~ ingreso_SP * step`.
+
+```{r lmaj2-super}
+lms <- LMAJ2(dc, j = "SP", t = 3:9, nsteps = 14, B = 200, seed = 1, pool = TRUE,
+             formula = ~ landmark, newdata = data.frame(landmark = c(3, 6, 9)))
+subset(lms$prob, group %in% c("SP", "NSP", "LMAJ") & state == "Death" & step == 14)
+```
+
 # 8. First versus second order
 
 ## `as_tmat()`: the transition matrix for `mstate`
@@ -1017,6 +1031,7 @@ ones on any of the 9 days; for those who were in `NSP`, the differences reach
 | Likelihood-ratio and Wald tests of the order | classical tests of Markov order; heterogeneity of estimates | Anderson and Goodman (1957); Cochran (1954) |
 | Landmark Aalen–Johansen by history | no Markov assumption | Putter and Spitoni (2018) |
 | Several landmarks stacked | precision when the probabilities change little with the landmark | van Houwelingen (2007) |
+| Landmark supermodel (`~ landmark`, `step`) | pooled estimates that drift with the landmark day; time-varying effects | van Houwelingen (2007) |
 | Covariates in the landmark subsample | adjusted predictions without the Markov assumption | Hoff et al. (2019) |
 | Holm adjustment | many transitions tested at once | Holm (1979) |
 | First-order model from the same counts | maximum likelihood under $H_0$; isolates the effect of the order | Anderson and Goodman (1957) |

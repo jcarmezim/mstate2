@@ -12,6 +12,14 @@ package:
   approach with covariates of Hoff et al., 2019, in discrete time). `prob`
   and `diff` gain the columns `landmark` (and `profile`), and `boot` is now a
   matrix with one row per row of `prob`.
+* `LMAJ2()` landmark supermodel: `formula` can use the special variables
+  `landmark` (the landmark time; with `pool = TRUE`) and `step` (the step since
+  the landmark), so that pooled estimates can drift with the landmark time and
+  covariate effects can change with the time since the landmark (van
+  Houwelingen, 2007). Columns that are not estimable in a group (constant,
+  functions of the step only, or collinear) are found by a pivoted QR of the
+  weighted design and reported in `notes` as `"not estimable"` (was
+  `"constant"`).
 * `as_msdata()`: converts the daily panel of a `prep2()` object into an
   `mstate::msdata` data frame (the state of day t occupies [t, t + 1)), so
   that `mstate::coxph`/`msfit()`/`probtrans()`/`LMAJ()` can be run on the

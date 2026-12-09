@@ -216,10 +216,70 @@ test_that("LMAJ2 reports covariates that are constant within a group", {
   d <- prep2(pan, covariates = "g")
   lm <- suppressWarnings(LMAJ2(d, j = "B", t = 3, nsteps = 2, B = 0, formula = ~ g,
                                newdata = data.frame(g = 0:1)))
-  cst <- lm$notes[lm$notes$issue == "constant", ]
+  cst <- lm$notes[lm$notes$issue == "not estimable", ]
   expect_true(all(c("A", "B") %in% cst$group))
   expect_output(print(lm), "not estimable")
   ## within a history the covariate has no estimable effect: both profiles get the same estimate
   eA <- lm$prob[lm$prob$group == "A" & lm$prob$state == "C", ]
   expect_equal(eA$estimate[eA$profile == "1"], eA$estimate[eA$profile == "2"])
+})
+
+test_that("LMAJ2 supermodel: landmark time and step as covariates of the pooled landmarks", {
+  st <- c("A", "B", "C")
+  ## calendar-time effect on B -> C: logit = q_h + g (u - 5)
+  g <- 0.3
+  pBC <- function(h, u) stats::plogis(c(A = qlogis(0.35), B = qlogis(0.2))[[h]] + g * (u - 5))
+  set.seed(4)
+  pan <- do.call(rbind, lapply(seq_len(4000), function(i) {
+    x <- "A"; h <- "A"; path <- x
+    for (u in 1:12) {
+      nx <- if (x == "A") sample(c("A", "B"), 1, prob = c(0.7, 0.3)) else if (stats::runif(1) < pBC(h, u)) "C" else "B"
+      h <- x; x <- nx; path <- c(path, x)
+      if (x == "C") break
+    }
+    data.frame(id = i, time = seq_along(path) - 1L, state = path)
+  }))
+  d <- prep2(pan, states = st, absorbing = "C")
+  truth <- function(h, n) {
+    p <- c(AB = 0, BB = 0, C = 0); p[paste0(h, "B")] <- 1
+    for (k in seq_len(n)) {
+      u <- 5 + k; pa <- pBC("A", u); pb <- pBC("B", u)
+      p <- c(AB = 0, BB = p[["AB"]] * (1 - pa) + p[["BB"]] * (1 - pb), C = p[["C"]] + p[["AB"]] * pa + p[["BB"]] * pb)
+    }
+    p[["C"]]
+  }
+  tr <- c(sapply(1:3, truth, h = "A"), sapply(1:3, truth, h = "B"))
+  get <- function(f, prof = NULL) {
+    x <- f$prob[f$prob$state == "C" & f$prob$group %in% c("A", "B"), ]
+    if (!is.null(prof)) x <- x[x$profile == prof, ]
+    x$estimate[order(x$group, x$step)]
+  }
+  pooled <- get(LMAJ2(d, j = "B", t = 2:8, nsteps = 3, B = 0, pool = TRUE))
+  nd <- data.frame(landmark = c(3, 5))
+  sm <- LMAJ2(d, j = "B", t = 2:8, nsteps = 3, B = 0, pool = TRUE, formula = ~ landmark, newdata = nd)
+  ## the supermodel evaluated at t = 5 recovers the truth; plain pooling is biased (it averages landmarks with different risks, weighted towards the early ones, which have more subjects in B)
+  expect_lt(max(abs(get(sm, "2") - tr)), 0.04)
+  expect_gt(mean(abs(pooled - tr)), mean(abs(get(sm, "2") - tr)) + 0.02)
+  ## an earlier landmark has lower risk; the time column is the profile's landmark + step
+  expect_true(all(get(sm, "1") < get(sm, "2")))
+  expect_equal(sort(unique(sm$prob$time[sm$prob$profile == "2"])), 6:8)
+  expect_true(all(is.na(sm$prob$landmark)))
+  ## step-only terms are absorbed by the per-step baselines (no note); interactions with step are estimable
+  s1 <- LMAJ2(d, j = "B", t = 2:8, nsteps = 3, B = 0, pool = TRUE, formula = ~ step, newdata = data.frame(x = 1))
+  p0 <- LMAJ2(d, j = "B", t = 2:8, nsteps = 3, B = 0, pool = TRUE, formula = ~ 1)
+  expect_equal(s1$prob$estimate, p0$prob$estimate, tolerance = 1e-8)
+  expect_null(s1$notes)
+  si <- LMAJ2(d, j = "B", t = 2:8, nsteps = 3, B = 0, pool = TRUE, formula = ~ landmark * step, newdata = nd)
+  expect_null(si$notes)
+  expect_lt(max(abs(get(si, "2") - tr)), 0.05)
+  sums <- stats::aggregate(estimate ~ group + profile + step, data = si$prob, FUN = sum)
+  expect_equal(sums$estimate, rep(1, nrow(sums)), tolerance = 1e-10)
+  ## argument checks
+  expect_error(LMAJ2(d, j = "B", t = 5, formula = ~ landmark, newdata = data.frame(landmark = 5)), "pool")
+  expect_error(LMAJ2(d, j = "B", t = 2:8, pool = TRUE, formula = ~ landmark, newdata = data.frame(x = 5)), "newdata")
+  expect_error(LMAJ2(d, j = "B", t = 2:8, pool = TRUE, formula = ~ landmark,
+                     newdata = data.frame(landmark = 5, step = 1)), "step")
+  pan$step <- 1
+  expect_error(LMAJ2(prep2(pan, states = st, absorbing = "C", covariates = "step"), j = "B", t = 2:8, pool = TRUE,
+                     formula = ~ step), "reserved")
 })

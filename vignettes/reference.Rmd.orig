@@ -1028,7 +1028,8 @@ from the chosen `baseline`, with paired bootstrap intervals.
 
 **Value.** An object of class **`LMAJ2`**: `prob` (tibble
 `group, landmark, [profile,] n.subjects, step, time, state, estimate, se, lower, upper`;
-`landmark` and `time` are `NA` when the landmarks are pooled), `diff`
+`landmark` and `time` are `NA` when the landmarks are pooled, except `time`
+with `landmark` in the formula), `diff`
 (tibble `group, baseline, landmark, [profile,] step, time, state, diff, se, lower, upper`),
 `boot` (matrix of replicates, one row per row of `prob`), and the settings.
 
@@ -1064,11 +1065,26 @@ move to $c$ is observed at that step, as the Nelson–Aalen estimator puts no ma
 there) and effects $\beta_{ac}$ common to the steps, with staying as the
 reference. It is fitted by weighted Newton–Raphson as a conditional
 (choice-set) logit (McFadden, 1974). Effects are estimated only for moves
-with at least `min.events` events, and covariates constant in a group are
-dropped there. The predicted one-step matrices of each profile are multiplied
+with at least `min.events` events, and columns that are not estimable in a
+group (constant there, a function of the step only, or collinear; pivoted QR
+of the weighted design with the step indicators) are dropped there and listed
+in `notes`. The predicted one-step matrices of each profile are multiplied
 as in the Aalen–Johansen estimator. Without covariate effects the maximum
 likelihood estimates are the empirical proportions, so `formula = ~1` gives
 exactly the estimator without covariates.
+
+*Landmark supermodel.* The formula can use two special variables: `step`, the
+step $n$ since the landmark, and, with `pool = TRUE` and several landmarks,
+`landmark`, the landmark time $t_m$. Terms in `step` alone are absorbed by the
+baselines $\alpha_{ac}(n)$; interactions such as `~ age * step` give covariate
+effects that change with the time since the landmark. `~ landmark` (or a
+smooth function of it, e.g. `~ splines::ns(landmark, 2)`) fits the landmark
+supermodel of van Houwelingen (2007) and van Houwelingen and Putter (2012):
+pooled estimates that are allowed to drift with the landmark time. A linear
+effect of calendar time $u = t_m + n$ on the log-odds is exactly of this form,
+since its part $\gamma n$ is absorbed by the per-step baselines. `newdata`
+gives the landmark times to predict for (and not `step`); the column `time` of
+`prob` is then the profile's landmark plus the step.
 
 **Why it is done this way.** The landmark Aalen–Johansen estimator is
 consistent without the Markov property, because it conditions on the state
@@ -1242,6 +1258,9 @@ summary(reg_mn)
 lmc <- LMAJ2(dc, j = "SP", t = 5, nsteps = 14, B = 100, seed = 1,
              formula = ~ ingreso_SP, newdata = data.frame(ingreso_SP = 0:1))
 subset(lmc$diff, state == "Death" & step == 14)
+lms <- LMAJ2(dc, j = "SP", t = 3:9, nsteps = 14, B = 100, seed = 1, pool = TRUE,
+             formula = ~ landmark, newdata = data.frame(landmark = c(3, 6, 9)))
+subset(lms$prob, group == "LMAJ" & state == "Death" & step == 14)
 ```
 
 ## `summary.P2reg()` and `print.summary.P2reg()`
@@ -1797,6 +1816,9 @@ Springer.
 
 van Houwelingen, H. C. (2007). Dynamic prediction by landmarking in event
 history analysis. *Scandinavian Journal of Statistics*, 34(1), 70–85.
+
+van Houwelingen, H. C. and Putter, H. (2012). *Dynamic Prediction in Clinical
+Survival Analysis*. Chapman & Hall/CRC.
 
 Varin, C., Reid, N. and Firth, D. (2011). An overview of composite likelihood
 methods. *Statistica Sinica*, 21(1), 5–42.

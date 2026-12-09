@@ -21,10 +21,12 @@
 #' @section Several landmarks:
 #' \code{t} can hold several landmark times. With \code{pool = FALSE} (default) every landmark is estimated separately, from the same bootstrap resamples, so that estimates at different landmarks can be compared. With \code{pool = TRUE} the landmark data sets are stacked on the time scale of the time since the landmark, \eqn{n = 1, \ldots, nsteps}, and a single estimate is computed from the summed counts (a subject in \eqn{j} at several landmarks contributes once per landmark). This is the "stacked" landmark data set of van Houwelingen (2007): it estimates \eqn{P(X_{t+n} = k \mid X_t = j, X_{t-1} = h)} averaged over the landmarks, weighted by the numbers at risk, and it is consistent for the common value when this probability does not change with \eqn{t} over the landmarks used; it then gains much precision over a single landmark. The subject-level bootstrap accounts for the repeated use of the same subjects.
 #'
+#' When the probability does change with \eqn{t}, the landmark time can be added as a covariate of the pooled estimate, \code{formula = ~ landmark} (with \code{newdata} giving the landmark times to predict for): the "landmark supermodel" of van Houwelingen (2007) and van Houwelingen and Putter (2012, ch. 7), in which the regression models of the section "Covariates" are fitted to the stacked data with the landmark time \eqn{t_m} as one more covariate. A linear effect of calendar time \eqn{u = t_m + n} on the log-odds of a move is exactly of this form, because its part in \eqn{n} is absorbed by the per-step baselines \eqn{\alpha_{ac}(n)}; smooth effects such as \code{~ landmark + I(landmark^2)} or \code{~ splines::ns(landmark, 2)} can be used too. The column \code{time} of the result is then the profile's landmark plus the step.
+#'
 #' @section Covariates:
 #' With a \code{formula} of baseline covariates, the estimates are computed for the covariate profiles of \code{newdata}. Within each group of subjects (each history, \code{"LMAJ"} and \code{"Markov AJ"}) and for each state \eqn{a} occupied after the landmark, the next state of the subjects at risk in \eqn{a} at step \eqn{n} follows a multinomial logit
 #' \deqn{P(X_{t+n} = c \mid X_{t+n-1} = a, Z) = \frac{\exp(\alpha_{ac}(n) + Z'\beta_{ac})}{\sum_{c'} \exp(\alpha_{ac'}(n) + Z'\beta_{ac'})},}
-#' with a free baseline \eqn{\alpha_{ac}(n)} for every step (the discrete-time counterpart of the non-parametric baseline hazard of a Cox model; it is \eqn{-\infty}, i.e. probability 0, where no move to \eqn{c} is observed) and covariate effects \eqn{\beta_{ac}} common to the steps (\eqn{\beta_{aa} = 0}: staying is the reference). The predicted one-step matrices of each profile are multiplied as in the Aalen-Johansen estimator. These are regression models for the transition probabilities of the landmark subsample, conditional on the state occupied at the previous step and on \eqn{Z} but not on the rest of the past (partly conditional, "working" models); as for the landmark Aalen-Johansen estimator, the product estimates \eqn{P(X_{t+n} = k \mid X_t = j, X_{t-1} = h, Z)} without the Markov assumption when these partly conditional models are correctly specified, and it reduces to the landmark Aalen-Johansen estimator without covariates. It follows the idea of the landmark estimation with covariates of Hoff et al. (2019) (regression models fitted to the landmark subsample and combined into transition probabilities), written in discrete time with multinomial logit models, which keep every predicted row a probability distribution. Covariate effects are estimated only for moves with at least \code{min.events} events in the group (the others have \eqn{\beta = 0}); columns of the design that are constant in a group are not estimable there and are dropped. With \code{formula = ~1} the estimates are exactly those without covariates. A categorical covariate can also be handled without any model by fitting \code{LMAJ2()} to the subjects of each level (\code{prep2()} of the subset).
+#' with a free baseline \eqn{\alpha_{ac}(n)} for every step (the discrete-time counterpart of the non-parametric baseline hazard of a Cox model; it is \eqn{-\infty}, i.e. probability 0, where no move to \eqn{c} is observed) and covariate effects \eqn{\beta_{ac}} common to the steps (\eqn{\beta_{aa} = 0}: staying is the reference). The predicted one-step matrices of each profile are multiplied as in the Aalen-Johansen estimator. These are regression models for the transition probabilities of the landmark subsample, conditional on the state occupied at the previous step and on \eqn{Z} but not on the rest of the past (partly conditional, "working" models); as for the landmark Aalen-Johansen estimator, the product estimates \eqn{P(X_{t+n} = k \mid X_t = j, X_{t-1} = h, Z)} without the Markov assumption when these partly conditional models are correctly specified, and it reduces to the landmark Aalen-Johansen estimator without covariates. It follows the idea of the landmark estimation with covariates of Hoff et al. (2019) (regression models fitted to the landmark subsample and combined into transition probabilities), written in discrete time with multinomial logit models, which keep every predicted row a probability distribution. Covariate effects are estimated only for moves with at least \code{min.events} events in the group (the others have \eqn{\beta = 0}); columns of the design that are not estimable in a group (constant there, a function of the step only, or collinear with other columns; pivoted QR decomposition of the weighted design including the step indicators) are dropped and reported in \code{notes}. With \code{formula = ~1} the estimates are exactly those without covariates. The step since the landmark is available as the variable \code{step}: terms in \code{step} alone are absorbed by the baselines (and dropped without a note), but interactions such as \code{~ age * step} or \code{~ age + age:log(step)} let the covariate effects change with the time since the landmark (the "time-dependent effects" of the landmark supermodel). \code{newdata} must not contain \code{step}: every profile is predicted at every step. A categorical covariate can also be handled without any model by fitting \code{LMAJ2()} to the subjects of each level (\code{prep2()} of the subset).
 #'
 #' @param object An "msm2data" object from \code{\link{prep2}}.
 #' @param j The current state at the landmark time (label or index).
@@ -33,18 +35,18 @@
 #' @param h Optional histories to keep (labels); by default every observed history with at least \code{min.n} subjects at the landmark (counting every landmark).
 #' @param baseline First-order estimate the histories are compared with: \code{"LMAJ"} (default; landmark, valid without the Markov assumption) or \code{"Markov AJ"}.
 #' @param pool If \code{TRUE} and \code{t} has several landmarks, stack them into one estimate (see the section "Several landmarks"). Default \code{FALSE}.
-#' @param formula Optional one-sided formula of baseline covariates of \code{object} (built with \code{prep2(..., covariates = )}); see the section "Covariates".
-#' @param newdata Data frame of covariate profiles (one row per profile) for which the estimates are given; required when \code{formula} has variables.
+#' @param formula Optional one-sided formula of baseline covariates of \code{object} (built with \code{prep2(..., covariates = )}), which can also use the special variables \code{landmark} (the landmark time; only with \code{pool = TRUE} and several landmarks) and \code{step} (the step since the landmark); see the sections "Covariates" and "Several landmarks".
+#' @param newdata Data frame of covariate profiles (one row per profile) for which the estimates are given, with the variables of \code{formula} (including \code{landmark} if used, but not \code{step}); required when \code{formula} has variables other than \code{step}.
 #' @param min.events Minimum number of moves to a state, within a group, for its covariate effects to be estimated (default 5).
 #' @param B Number of bootstrap replicates (default 200; 0 for point estimates only).
 #' @param conf.level Confidence level. Default 0.95.
 #' @param min.n Minimum number of subjects of a history at the landmark (default 5).
 #' @param seed Optional integer seed for the bootstrap.
 #' @return An object of class "LMAJ2", a list with
-#'   \code{prob} (tibble: \code{group, landmark, n.subjects, step, time, state, estimate, se, lower, upper}, and \code{profile} with covariates; \code{landmark} and \code{time} are \code{NA} when the landmarks are pooled; \code{n.subjects} counts the subjects at the landmark once per landmark),
+#'   \code{prob} (tibble: \code{group, landmark, n.subjects, step, time, state, estimate, se, lower, upper}, and \code{profile} with covariates; \code{landmark} and \code{time} are \code{NA} when the landmarks are pooled, except that \code{time} is the profile's landmark plus the step when \code{formula} uses \code{landmark}; \code{n.subjects} counts the subjects at the landmark once per landmark),
 #'   \code{diff} (tibble: \code{group, baseline, landmark, [profile,] step, time, state, diff, se, lower, upper}; empty without bootstrap),
 #'   \code{boot} (matrix of replicate estimates, one row per row of \code{prob} and one column per replicate, or \code{NULL}),
-#'   \code{notes} (with covariates: covariates not estimable in a group because they are constant there, and moves with separation; or \code{NULL}), and \code{j, t, pool, nsteps, baseline, histories, formula, newdata, min.events, states, conf.level, B}.
+#'   \code{notes} (with covariates: covariates not estimable in a group, and moves with separation; or \code{NULL}), and \code{j, t, pool, nsteps, baseline, histories, formula, newdata, min.events, states, conf.level, B}.
 #' @section Why the landmark Aalen-Johansen estimator:
 #' The homogeneous second-order model of \code{\link{P2est}} and \code{\link{ckequations}} predicts \eqn{P_{hjk}(t, t+n)} by assuming that the one-step probabilities neither depend on time nor on the history beyond the previous state. The landmark estimator needs neither assumption, so it serves both as the non-parametric estimate the research plan asks for (the landmark Aalen-Johansen estimator by history of Titman and Putter, 2022, and Putter and Spitoni, 2018) and as a check of the model-based predictions: the two should agree when the homogeneous second-order model is right. Its cost is variance: only the subjects in \eqn{j} at \eqn{t} with history \eqn{h} are used.
 #' @seealso \code{\link{markov_test}}, \code{\link{ckequations}}, \code{\link{compare_order}}
@@ -68,6 +70,8 @@
 #' Titman, A. C. and Putter, H. (2022). General tests of the Markov property in multi-state models. \emph{Biostatistics}, 23(2), 380-396.
 #'
 #' van Houwelingen, H. C. (2007). Dynamic prediction by landmarking in event history analysis. \emph{Scandinavian Journal of Statistics}, 34(1), 70-85.
+#'
+#' van Houwelingen, H. C. and Putter, H. (2012). \emph{Dynamic Prediction in Clinical Survival Analysis}. Chapman & Hall/CRC.
 #' @examples
 #' st <- c("A", "B", "C")   # C is absorbing
 #' tens <- array(0, c(3, 3, 3), dimnames = list(st, st, st))
@@ -127,19 +131,28 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
   if (regr) {
     if (!inherits(formula, "formula") || length(formula) != 2L)
       stop("`formula` must be one-sided, e.g. ~ age + sex.", call. = FALSE)
-    miss <- setdiff(all.vars(formula), object$covariates)
+    special <- c("landmark", "step")
+    clash <- intersect(special, object$covariates)
+    if (length(clash))
+      stop("`landmark` and `step` are reserved names in `formula` (the landmark time and the step since the landmark); ",
+           "rename the covariate(s) ", paste(clash, collapse = ", "), ".", call. = FALSE)
+    if ("landmark" %in% all.vars(formula) && !(pool && length(landmarks) > 1L))
+      stop("`landmark` in `formula` needs several landmarks pooled (pool = TRUE).", call. = FALSE)
+    if (!is.null(newdata) && "step" %in% names(newdata))
+      stop("`newdata` must not contain `step`: the estimates are given for every step.", call. = FALSE)
+    miss <- setdiff(all.vars(formula), c(object$covariates, special))
     if (length(miss))
       stop("`formula` uses variable(s) that are not covariates of `object` (build it with prep2(..., covariates = )): ",
            paste(miss, collapse = ", "), call. = FALSE)
     if (is.null(newdata)) {
-      if (length(all.vars(formula)))
+      if (length(setdiff(all.vars(formula), "step")))
         stop("Give the covariate profiles to predict for in `newdata`.", call. = FALSE)
       newdata <- data.frame(row.names = "1")
     }
     if (!is.data.frame(newdata) || !nrow(newdata))
       stop("`newdata` must be a data frame with at least one row.", call. = FALSE)
-    if (length(all.vars(formula)) && !all(all.vars(formula) %in% names(newdata)))
-      stop("`newdata` must contain the variables of `formula`.", call. = FALSE)
+    if (!all(setdiff(all.vars(formula), "step") %in% names(newdata)))
+      stop("`newdata` must contain the variables of `formula` (other than `step`).", call. = FALSE)
   }
   profiles <- if (regr) {
     rn <- rownames(newdata)
@@ -163,6 +176,10 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
     win
   })
   rows <- do.call(rbind, blocks)
+  if (!is.null(rows)) {
+    rows$landmark <- landmarks[rows$.m]           # special variables of `formula`
+    rows$step <- rows$.v
+  }
   if (is.null(rows) || !any(rows$.entry))
     stop("Nobody is observed in '", jlab, "' at t = ", paste(landmarks, collapse = ", "),
          " with a next observation.", call. = FALSE)
@@ -199,15 +216,24 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
 
   # Design matrix of the covariates (no intercept: the per-step baselines play its role) and of the profiles.
   X <- Xnew <- NULL
+  quiet <- character()
   if (regr) {
     tt <- stats::terms(formula)
     mf <- stats::model.frame(tt, rows, na.action = stats::na.pass)
     X <- stats::model.matrix(tt, mf)
     if (anyNA(X)) stop("Missing values in the covariates of `formula`.", call. = FALSE)
     keep <- colnames(X) != "(Intercept)"
+    # columns that depend on the step only are absorbed by the per-step baselines: dropped without a note
+    tv <- lapply(attr(tt, "term.labels"), \(lab) all.vars(stats::reformulate(lab)))
+    step_only <- vapply(attr(X, "assign"), \(k) k > 0 && all(tv[[k]] == "step"), logical(1))
+    quiet <- colnames(X)[step_only]
     X <- X[, keep, drop = FALSE]
-    mfn <- stats::model.frame(tt, newdata, xlev = stats::.getXlevels(tt, mf), na.action = stats::na.pass)
-    Xnew <- stats::model.matrix(tt, mfn, contrasts.arg = attr(stats::model.matrix(tt, mf), "contrasts"))[, keep, drop = FALSE]
+    # profiles x steps x columns: newdata repeated at every step (`step` may enter the formula)
+    nd <- newdata[rep(seq_len(P), nsteps), , drop = FALSE]
+    nd$step <- rep(seq_len(nsteps), each = P)
+    mfn <- stats::model.frame(stats::delete.response(attr(mf, "terms")), nd, xlev = stats::.getXlevels(tt, mf), na.action = stats::na.pass)
+    Xn <- stats::model.matrix(tt, mfn, contrasts.arg = attr(stats::model.matrix(tt, mf), "contrasts"))[, keep, drop = FALSE]
+    Xnew <- array(Xn, c(P, nsteps, ncol(X)), dimnames = list(NULL, NULL, colnames(X)))
   }
   key <- a + (b - 1L) * M + (v - 1L) * M * M          # position in an M x M x nsteps array
   flags <- new.env()
@@ -226,7 +252,7 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
       if (!regr) {
         out[idx, , ] <- .aj_discrete(w, key, M, nsteps, ji)
       } else {
-        res <- .aj_regression(w, a, b, v, X, Xnew, M, nsteps, ji, min.events)
+        res <- .aj_regression(w, a, b, v, X, Xnew, M, nsteps, ji, min.events, quiet)
         if (res$separation) flags$sep <- TRUE
         if (flags$collect && !is.null(res$notes))
           flags$notes[[length(flags$notes) + 1L]] <- cbind(group = groups[cells$g[cc]],
@@ -264,6 +290,7 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
   }
 
   # Long table of the estimates (one row per group, landmark, profile, step and state), with bootstrap standard errors and percentile intervals; `boot` holds the replicates of every row, in the same order.
+  lm_prof <- regr && "landmark" %in% all.vars(formula)      # pooled supermodel: each profile has its landmark time
   grid <- expand.grid(k = seq_len(M), n = seq_len(nsteps), p = seq_len(P), cc = seq_len(nrow(cells)))
   ci <- (grid$cc - 1L) * P + grid$p
   prob <- tibble::tibble(group = groups[cells$g[grid$cc]],
@@ -271,7 +298,7 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
                          profile = profiles[grid$p],
                          n.subjects = n_entries[grid$cc],
                          step = grid$n,
-                         time = unit_lab[cells$u[grid$cc]] + grid$n,
+                         time = if (lm_prof) newdata$landmark[grid$p] + grid$n else unit_lab[cells$u[grid$cc]] + grid$n,
                          state = states[grid$k],
                          estimate = est[cbind(ci, grid$n, grid$k)])
   alpha <- (1 - conf.level) / 2
@@ -316,8 +343,8 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
 }
 
 # internal: landmark Aalen-Johansen estimator with covariates, for one group of rows (weights w) -> list(prob = P x nsteps x M array of state occupation probabilities for the P profiles of Xnew, separation = flag). For every from-state a, the next state of the rows in a follows a multinomial logit with one free baseline per step since the landmark and destination, and covariate effects common to the steps (see .aj_cl_fit()); the predicted one-step matrices of each profile are multiplied from a point mass in ji. From-states (or steps) with nobody at risk keep the identity, as in the Aalen-Johansen estimator.
-.aj_regression <- function(w, a, b, v, X, Xnew, M, nsteps, ji, min.events) {
-  P <- nrow(Xnew)
+.aj_regression <- function(w, a, b, v, X, Xnew, M, nsteps, ji, min.events, quiet = character()) {
+  P <- dim(Xnew)[1L]
   Tm <- array(0, c(P, nsteps, M, M))
   for (k in seq_len(M)) Tm[, , k, k] <- 1
   sep <- FALSE
@@ -326,9 +353,10 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
     r <- which(w > 0 & a == af)
     fit <- .aj_cl_fit(w[r], b[r], v[r], X[r, , drop = FALSE], af, M, nsteps, min.events)
     sep <- sep || fit$separation
-    if (length(fit$constant))
-      notes[[length(notes) + 1L]] <- data.frame(from = af, to = NA_integer_, issue = "constant",
-                                                terms = paste(fit$constant, collapse = ", "))
+    al <- setdiff(fit$aliased, quiet)
+    if (length(al))
+      notes[[length(notes) + 1L]] <- data.frame(from = af, to = NA_integer_, issue = "not estimable",
+                                                terms = paste(al, collapse = ", "))
     if (length(fit$sep.dest))
       notes[[length(notes) + 1L]] <- data.frame(from = af, to = fit$sep.dest, issue = "separation", terms = NA_character_)
     pr <- .aj_cl_predict(fit, Xnew, M, nsteps)       # P x nsteps x M, NA where nobody is at risk
@@ -364,10 +392,15 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
   # covariate effects: moves with enough events, columns that vary among the rows
   ev <- tapply(w, b, sum)
   bmod <- setdiff(as.integer(names(ev)[ev >= min.events]), af)
-  xcol <- if (ncol(X)) which(apply(X, 2L, \(x) diff(range(x)) > 0)) else integer()
-  if (length(xcol)) {
-    q <- qr(X[, xcol, drop = FALSE] * sqrt(w))
-    xcol <- xcol[sort(q$pivot[seq_len(q$rank)])]
+  # estimable columns of X: those not aliased with the per-step baselines (constant columns, functions of the step only) nor with earlier columns (pivoted QR of the weighted design [step indicators, X])
+  xcol <- integer()
+  if (ncol(X)) {
+    pos <- w > 0
+    vs <- sort(unique(v[pos]))
+    S <- outer(v[pos], vs, "==") * 1
+    q <- qr(cbind(S, X[pos, , drop = FALSE]) * sqrt(w[pos]), tol = 1e-7)
+    kept <- q$pivot[seq_len(q$rank)]
+    xcol <- sort(kept[kept > length(vs)] - length(vs))
   }
   if (!length(xcol)) bmod <- integer()
   p <- length(xcol)
@@ -431,19 +464,19 @@ LMAJ2 <- function(object, j, t, nsteps = 9L, h = NULL,
   alpha <- matrix(-Inf, nsteps, M)
   for (vv in seq_len(nsteps)) if (!is.na(ref[vv])) alpha[vv, ref[vv]] <- 0
   for (k in seq_len(na)) alpha[apar[k, "v"], apar[k, "c"]] <- theta[k]
-  const <- if (ncol(X)) colnames(X)[apply(X, 2L, \(x) diff(range(x)) == 0)] else character()
+  aliased <- setdiff(colnames(X), colnames(X)[xcol])
   big <- if (length(bmod)) bmod[apply(abs(beta[bmod, , drop = FALSE]) > 15, 1L, any)] else integer()
   if (!conv) big <- bmod
   list(alpha = alpha, beta = beta, at.risk = !is.na(ref),
-       separation = length(big) > 0, sep.dest = big, constant = const)
+       separation = length(big) > 0, sep.dest = big, aliased = aliased)
 }
 
-# internal: predicted one-step probabilities of a fit of .aj_cl_fit() for the profiles of Xnew -> P x nsteps x M array (NA at steps with nobody at risk).
+# internal: predicted one-step probabilities of a fit of .aj_cl_fit() for the profiles of Xnew (P x nsteps x columns: the design of every profile at every step) -> P x nsteps x M array (NA at steps with nobody at risk).
 .aj_cl_predict <- function(fit, Xnew, M, nsteps) {
-  P <- nrow(Xnew)
+  P <- dim(Xnew)[1L]
   out <- array(NA_real_, c(P, nsteps, M))
-  lin <- if (ncol(Xnew)) Xnew %*% t(fit$beta) else matrix(0, P, M)    # P x M
   for (vv in which(fit$at.risk)) {
+    lin <- if (dim(Xnew)[3L]) matrix(Xnew[, vv, ], P) %*% t(fit$beta) else matrix(0, P, M)    # P x M
     eta <- sweep(lin, 2L, fit$alpha[vv, ], `+`)
     eta[, !is.finite(fit$alpha[vv, ])] <- -Inf
     eta <- eta - apply(eta, 1L, max)
@@ -490,9 +523,9 @@ print.LMAJ2 <- function(x, ...) {
     nt <- x$notes
     if (!is.null(nt)) {
       lab <- paste0(nt$group, ifelse(is.na(nt$landmark), "", paste0("@", nt$landmark)), ", from ", nt$from)
-      cst <- nt$issue == "constant"
+      cst <- nt$issue == "not estimable"
       if (any(cst))
-        cat(sprintf("  not estimable (constant in the group; no effect): %s\n",
+        cat(sprintf("  not estimable (constant in the group, a function of the step only, or collinear; no effect): %s\n",
                     paste0(lab[cst], ": ", nt$terms[cst], collapse = "; ")))
       if (any(!cst))
         cat(sprintf("  separation (unreliable): %s\n", paste0(lab[!cst], " -> ", nt$to[!cst], collapse = "; ")))
