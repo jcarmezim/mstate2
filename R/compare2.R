@@ -2,6 +2,8 @@
 #'
 #' For a fixed current state \eqn{j} and target \eqn{\ell}, computes the n-step transition probabilities for several preceding states \eqn{h}, with their evolution intervals. This is the construction of the RPE curves: it assesses whether, and for how long, the state at the previous time affects the future trajectory.
 #'
+#' Evolution intervals are very conservative beyond the first step (coverage close to 100\% and widths several times larger than needed; see the section "Coverage of the evolution intervals" in \code{\link{ckequations}}). Pass a \code{\link{P2boot}} fit to get percentile bootstrap intervals with nominal coverage instead.
+#'
 #' @param object A "P2est" object.
 #' @param h Vector of preceding states to compare (labels or indices).
 #' @param j Current state shared across the compared paths.
@@ -82,7 +84,7 @@ compare2 <- function(object, h, j, l, nsteps = 9L, bounds = TRUE) {
 #'
 #' Scans the two curves of a \code{\link{compare2}} comparison forward from \eqn{n = 1} and returns the first step at which their intervals overlap: before it, the state at the previous time changes the prediction.
 #'
-#' Non-overlap of two intervals is the criterion of the methods paper. It is conservative: two estimates whose intervals overlap can still differ significantly (Schenker and Gentleman, 2001). When the two curves come from the same bootstrap replicates (\code{compare2()} on a \code{\link{P2boot}} fit, or \code{\link{compare_order}} with a \code{\link{P1est}} built from that fit), the paired difference is also tested directly with a percentile bootstrap interval (\code{diff_steps}).
+#' Non-overlap of two intervals is the criterion of the methods paper. It is conservative twice over: evolution intervals are already much wider than confidence intervals beyond the first step (see \code{\link{ckequations}}), and two estimates whose intervals overlap can still differ significantly (Schenker and Gentleman, 2001). When the two curves come from the same bootstrap replicates (\code{compare2()} on a \code{\link{P2boot}} fit, or \code{\link{compare_order}} with a \code{\link{P1est}} built from that fit), the paired difference is also tested directly with a percentile bootstrap interval (\code{diff_steps}).
 #'
 #' @param x A two-group "msm2pred" with interval bounds.
 #' @return A list: first overlapping step \code{n} and time \code{s = n + 1}; the leading separated-step count \code{separated_steps}; per-step \code{overlap} and signed \code{separation} (= max lower - min upper, > 0 when separated); the two \code{groups}; and, when bootstrap replicate curves are available, \code{diff_steps} (leading steps whose percentile interval of the paired difference excludes 0; \code{NA} otherwise) and \code{diff} (per-step interval of the difference, or \code{NULL}).

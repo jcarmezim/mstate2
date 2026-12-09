@@ -10,6 +10,7 @@ P2reg_all(
   family = stats::binomial("cloglog"),
   cluster = FALSE,
   min.events = 5,
+  model = c("binary", "multinomial"),
   ...
 )
 }
@@ -48,7 +49,25 @@ keep their non-parametric RPE probability (as in \code{\link{P2est}}),
 and a history with no destination above it keeps its whole RPE row.
 Default 5.}
 
-\item{...}{Passed to \code{\link[stats]{glm}}.}
+\item{model}{\code{"binary"} (default): one binary model per destination, as
+described above (cause-specific hazards). \code{"multinomial"}: a single
+baseline-category (multinomial) logit for the next state, with staying in
+\eqn{j} as the reference category and one linear predictor per move,
+\deqn{P_{hj\ell}(Z) = \frac{\exp(\alpha_{hj\ell} + Z'\beta_{hj\ell})}{1 +
+\sum_{k \ne j} \exp(\alpha_{hjk} + Z'\beta_{hjk})},}
+so the predicted probabilities of all the moves and of staying are
+positive and always sum to one (Agresti, 2013, Ch. 8; Tutz and Schmid,
+2016, Ch. 8). \eqn{\exp(\beta)} is then a relative risk ratio: the
+multiplicative effect on the odds of moving to \eqn{\ell} rather than
+staying. If \code{l} is given, rows moving to other destinations are left
+out, so the model is conditional on not moving there. \code{family} is
+ignored. The fit is by Newton-Raphson on the exact likelihood (it agrees
+with \code{nnet::multinom}), and with \code{formula = ~1} it reproduces
+the RPE exactly. With \code{cluster = TRUE} the sandwich covariance is
+computed directly (same small-sample factor as
+\code{sandwich::vcovCL(type = "HC1")}).}
+
+\item{...}{Passed to \code{\link[stats]{glm}} (binary model only).}
 }
 \value{
 An object of class "P2reg_all": a list with \code{fits} (one
@@ -57,7 +76,8 @@ An object of class "P2reg_all": a list with \code{fits} (one
   (data frame of histories, whether each was modelled, which terms were
   not estimable in it or why it was not modelled, and \code{kept_rpe}, the
   destinations with fewer than \code{min.events} moves kept at the RPE), \code{formula},
-  \code{family}, \code{states}, \code{absorbing}.
+  \code{family} (\code{NULL} for the multinomial model), \code{model},
+  \code{states}, \code{absorbing}.
 }
 \description{
 Fits \code{\link{P2reg}} for \strong{every} observed history \eqn{(h, j)}
@@ -89,8 +109,12 @@ maximum likelihood estimate (complete separation; Albert and Anderson,
 1984) (the usual guidance asks for roughly 5 to
 10 events per parameter; Vittinghoff and McCulloch, 2007). If the predicted
 moves add up to more than one (possible because the per-destination models
-are fitted separately), they are rescaled with a warning; a multinomial
-model would avoid this and is a natural extension.
+are fitted separately), they are rescaled with a warning. With
+\code{model = "multinomial"} this cannot happen: the moves of each history
+are modelled jointly by a multinomial logit (see \code{\link{P2reg}}),
+conditional on not moving to the destinations kept at the RPE, and the
+predicted moves are multiplied by the probability of not going there; with
+\code{formula = ~1} the predicted tensor is then exactly the RPE.
 }
 
 \examples{
@@ -112,6 +136,8 @@ P70 <- predict(all_fit, newdata = data.frame(age = 70))   # tensor for a 70-year
 ckequations(P70, h = "A", j = "B", l = "C", nsteps = 4)
 }
 \references{
+Agresti, A. (2013). \emph{Categorical Data Analysis} (3rd ed.). Wiley.
+
 Albert, A. and Anderson, J. A. (1984). On the existence of maximum
 likelihood estimates in logistic regression models. \emph{Biometrika},
 71(1), 1-10.

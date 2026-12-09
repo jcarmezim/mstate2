@@ -257,3 +257,72 @@ test_that("P2reg_all applies min.events destination by destination", {
   expect_true(any(nzchar(a$pairs$kept_rpe)))
   expect_output(print(a), "kept at the RPE")
 })
+
+test_that("multinomial P2reg reproduces the RPE with ~1 and matches nnet::multinom", {
+  set.seed(5)
+  st <- c("A", "B", "C")
+  P <- array(0, c(3, 3, 3), dimnames = list(st, st, st))
+  P["A", , "A"] <- c(.80, .15, .05); P["A", , "B"] <- c(.60, .30, .10)
+  P["B", , "A"] <- c(.20, .70, .10); P["B", , "B"] <- c(.05, .80, .15)
+  P["C", "C", ] <- 1
+  first <- rbind(A = c(.8, .15, .05), B = c(.1, .8, .1), C = c(0, 0, 1)); dimnames(first) <- list(st, st)
+  pan <- suppressWarnings(simulate2(400, P, first, init = c(A = .5, B = .5, C = 0), maxT = 30))
+  ids <- unique(pan$id)
+  pan$age <- stats::setNames(stats::rnorm(length(ids), 60, 10), ids)[as.character(pan$id)]
+  d <- prep2(pan, covariates = "age", check.consecutive = FALSE, absorbing = "C")
+
+  f0 <- P2reg(d, "A", "B", model = "multinomial")
+  expect_equal(predict(f0, data.frame(x = 1))[1, ], P2est(d)$P["B", c("A", "C"), "A"], tolerance = 1e-10)
+  a0 <- P2reg_all(d, model = "multinomial")
+  expect_equal(predict(a0, data.frame(x = 1)), P2est(d)$P, tolerance = 1e-10)
+
+  f1 <- P2reg(d, "A", "B", formula = ~ age, model = "multinomial")
+  expect_output(print(f1), "multinomial logit")
+  sm <- summary(f1)
+  expect_true(all(c("RRR", "RRR.lower", "RRR.upper") %in% names(sm)))
+  expect_output(print(sm), "relative risk ratio")
+  pr <- predict(f1, data.frame(age = c(40, 80)))
+  expect_true(all(rowSums(pr) < 1))
+  skip_if_not_installed("nnet")
+  r <- d$triples[d$triples$h == "A" & d$triples$j == "B", ]
+  r$y <- factor(as.character(r$l), levels = c("B", "A", "C"))
+  nn <- nnet::multinom(y ~ age, data = r, trace = FALSE, maxit = 1000, reltol = 1e-14)
+  expect_equal(unname(as.vector(t(stats::coef(nn)))), sm$estimate, tolerance = 1e-4)
+  expect_equal(unname(sqrt(diag(stats::vcov(nn)))), sm$se, tolerance = 1e-4)
+})
+
+test_that("multinomial cluster-robust SEs equal sandwich::vcovCL for two outcomes (logistic case)", {
+  skip_if_not_installed("sandwich")
+  pan <- panel_with_age(400, seed = 3)
+  d <- prep2(pan, covariates = "age", states = c("A", "B", "C"))
+  ## staying in B vs moving to C (rows moving elsewhere are excluded): a logistic regression
+  fm <- P2reg(d, h = "B", j = "B", l = "C", formula = ~ age, model = "multinomial", cluster = TRUE)
+  r <- d$triples[d$triples$h == "B" & d$triples$j == "B" & as.character(d$triples$l) %in% c("B", "C"), ]
+  expect_true(any(duplicated(r$id)))                 # subjects contribute several instants
+  r$.y <- as.integer(as.character(r$l) == "C")
+  g <- stats::glm(.y ~ age, data = r, family = stats::binomial())
+  V <- sandwich::vcovCL(g, cluster = r$id, type = "HC1")
+  expect_equal(summary(fm)$estimate, unname(stats::coef(g)), tolerance = 1e-7)
+  expect_equal(summary(fm)$se, unname(sqrt(diag(V))), tolerance = 1e-7)
+})
+
+test_that("multinomial P2reg_all rescales modelled moves around destinations kept at the RPE", {
+  set.seed(11)
+  st <- c("A", "B", "C", "D")
+  P <- array(0, c(4, 4, 4), dimnames = list(st, st, st))
+  P["A", , ] <- c(0.85, 0.10, 0.01, 0.04)
+  P["B", , ] <- c(0.05, 0.80, 0.10, 0.05)
+  P["C", c("C", "D"), ] <- c(0.8, 0.2)
+  P["D", "D", ] <- 1
+  pan <- simulate2(400, P, P[, , "A"], init = c(A = 1, B = 0, C = 0, D = 0))
+  pan$age <- stats::rnorm(400)[pan$id]
+  d <- prep2(pan, covariates = "age", states = st)
+  a0 <- P2reg_all(d, min.events = 10, model = "multinomial")
+  expect_true(any(nzchar(a0$pairs$kept_rpe)))
+  expect_equal(predict(a0, data.frame(x = 1)), P2est(d)$P, tolerance = 1e-10)   # exact with ~1
+  a1 <- P2reg_all(d, formula = ~ age, min.events = 10, model = "multinomial")
+  tens <- expect_silent(predict(a1, data.frame(age = 3)))   # never needs rescaling
+  rs <- apply(tens, c(1, 3), sum)
+  expect_true(all(abs(rs[rs > 0] - 1) < 1e-12))
+  expect_true(all(tens >= 0))
+})

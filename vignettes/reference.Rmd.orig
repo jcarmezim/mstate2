@@ -294,6 +294,7 @@ individual-level table of second-order triples. Its output is the input of
 | `Y` | tibble `(h, j, s, Y)`: $\tilde Y_{hj}(s-1)$, indexed by the same $s$ |
 | `triples` | tibble `(id, h, j, l, s, d, covariates…)`: one row per subject per at-risk instant, with `d` the time units already spent in `j` up to $s - 1$; used by `P2boot()` to resample subjects and by `P2reg()` |
 | `pairs` | tibble `(from, to, N)`: every observed one-step move, including each subject's first move; used by `as_tmat()` |
+| `moves` | tibble `(id, h, j, l, s, d, covariates…)`: every one-step move of every subject, with `h` = state at the previous time (`NA` for the first move); used by `LMAJ2()` and `as_msdata()` |
 | `states` | the state space, in order |
 | `absorbing` | absorbing states (character) |
 | `covariates` | names of the covariates carried |
@@ -410,6 +411,7 @@ arranges them as tensors.
 | `P.se` | tensor of standard errors |
 | `states`, `absorbing` | state space and absorbing states |
 | `estimator` (always `"RPE"`), `conf.level`, `ci` | settings used |
+| `N` | the time-resolved counts $\tilde N_{hj\ell}(s)$ of `prep2()`, used by the log-rank version of `markov_test()` |
 | `n` | number of subjects |
 
 with `n.trans` $= \sum_s \tilde N_{hj\ell}(s)$ and `at.risk`
@@ -638,6 +640,12 @@ significant difference. The rows of the limit tensors do not sum to 1, so the
 bounds are also clipped to [0, 1] (on DIVINE this changes nothing). If `x`
 is a `P2boot` fit, the bounds are instead percentile bootstrap intervals
 (every replicate tensor is propagated), with close to nominal coverage.
+In a simulation (3 states, 150 subjects, 200 replicates) the evolution
+intervals covered the true $n$-step probability 95.5% of the time at $n = 1$
+and 100% at every $n \ge 2$, with widths growing from 0.12 to 0.67 by
+$n = 8$; the bootstrap intervals kept 94–95.5% coverage with widths of
+0.12–0.14. The evolution intervals are therefore useful only as the paper's
+descriptive criterion; for inference use a `P2boot` fit.
 
 **Errors and warnings.**
 
@@ -865,8 +873,8 @@ plot(cmp, type = "interval", dualaxis = FALSE, xlab = "steps (n)")
 **Definition**
 
 ```r
-markov_test(object, min.h = 2, method = c("wald", "lrt"), by = c("transition", "state"),
-            p.adjust = "holm")
+markov_test(object, min.h = 2, method = c("logrank", "lrt", "wald"),
+            by = c("transition", "state"), p.adjust = "holm")
 ```
 
 **What it does.** Tests the null hypothesis that the next state does not
@@ -877,27 +885,45 @@ transition** $j \to \ell$ or **jointly for each current state** $j$.
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `object` | — | a `P2est` object |
+| `object` | — | a `prep2()` (`msm2data`) or `P2est` object |
 | `min.h` | `2` | minimum number of previous states needed to test a $(j, \ell)$ pair or state $j$ |
-| `method` | `"wald"` | `"wald"` (Cochran-type, on the estimates and SEs) or `"lrt"` (likelihood ratio, on the counts) |
+| `method` | `"logrank"` | `"logrank"` (time-stratified Cochran–Mantel–Haenszel, on the time-resolved counts), `"lrt"` (likelihood ratio, on the pooled counts; assumes homogeneity) or `"wald"` (Cochran-type, on the estimates and SEs; for comparison only) |
+| `by` | `"transition"` | `"transition"`: one test per $(j, \ell)$; `"state"`: one joint test per $j$ (not with `"wald"`) |
 | `p.adjust` | `"holm"` | multiplicity adjustment of the column `p.adj` (any method of `stats::p.adjust()`; `"none"` = unadjusted) |
-| `by` | `"transition"` | `"transition"`: one test per $(j, \ell)$; `"state"`: one joint test per $j$ (only with `"lrt"`) |
 
 **Value.** A data frame of class **`markov_test`**, sorted by increasing
 p-value. Per transition: columns `j, l, K, df, statistic, p.value, pooled, p.adj`
 ($K$ previous states, $K-1$ degrees of freedom, `pooled` = history-blind
-estimate under $H_0$). Per state: `j, K, L, df, statistic, p.value, p.adj`, with
+estimate under $H_0$). When only two destinations are possible from $j$
+(staying and one move), the tests of staying and of moving are the same test
+and only the move is reported. Per state: `j, K, L, df, statistic, p.value, p.adj`, with
 $L$ destinations and $(K-1)(L-1)$ degrees of freedom. Attributes `method`,
-`by`, `estimator`, `conf.level`.
+`by`, `p.adjust`.
 
-**How it works.** *Wald:* for each $(j, \ell)$, keep the histories with
-$\mathrm{se}_{hj\ell} > 0$, $w_h = 1/\mathrm{se}_{hj\ell}^2$,
+**How it works.** *Log-rank:* at every time $s$, the subjects in $j$ at
+$s - 1$ form a table of previous state $h$ by destination $\ell$, with $Y_{hs}$
+at risk and $N_{h\ell s}$ moves. Under $H_0$, given the margins, the counts are
+hypergeometric with expectation $E_{h\ell s} = Y_{hs} N_{\cdot\ell s} / Y_{\cdot s}$
+and covariance (writing $n = Y_{\cdot s}$)
 
 $$
-\bar P_{j\ell} = \frac{\sum_h w_h \hat P_{hj\ell}}{\sum_h w_h},
-\qquad
-Q_{j\ell} = \sum_h w_h \big(\hat P_{hj\ell} - \bar P_{j\ell}\big)^2 \;\overset{H_0}{\sim}\; \chi^2_{K-1}.
+\mathrm{Cov}(N_{h\ell s}, N_{h'\ell' s}) =
+\frac{Y_{hs}(\delta_{hh'} n - Y_{h's})\, N_{\cdot\ell s}(\delta_{\ell\ell'} n - N_{\cdot\ell' s})}{n^2 (n - 1)},
 $$
+
+a Kronecker product of a row and a column term. The statistic is
+
+$$
+X^2 = U^\top V^{-} U, \qquad U = \sum_s (N_s - E_s), \quad V = \sum_s V_s,
+$$
+
+with $V^{-}$ a generalised inverse (eigendecomposition), $\chi^2$ with
+$\mathrm{rank}(V)$ degrees of freedom. Per transition, $N_{h\ell s}$ is
+"moves to $\ell$" against "anything else" (a $K$-sample log-rank test of the
+discrete-time hazard of $\ell$); per state, all the destinations at once (the
+generalised Cochran–Mantel–Haenszel statistic; Mantel and Haenszel, 1959).
+Times at which only one history is at risk add nothing; if no time has two
+histories at risk the test is not computed, with a warning.
 
 *LRT* (Anderson and Goodman, 1957): with $N_h$ events and $Y_h$
 subject-instants at risk for each history and $\bar P = \sum_h N_h / \sum_h Y_h$,
@@ -908,30 +934,43 @@ $$
 
 keeping histories with no event; per state,
 $G^2_j = 2\sum_h\sum_\ell N_{h\ell}\log\{N_{h\ell}/(Y_h \bar P_{j\ell})\} \sim \chi^2_{(K-1)(L-1)}$,
-the Anderson–Goodman test of first against second order. Both rely on the
-likelihood factorising over $(h, j)$ pairs, which makes the estimates for
-different histories asymptotically independent. The column `p.adj` holds
-Holm-adjusted p-values (Holm, 1979), which control the family-wise error rate
-over all the tests of the table without assuming that they are independent.
+the Anderson–Goodman test of first against second order.
 
-**Why it is done this way.** The likelihood ratio test is the classical test of the order
-of a Markov chain observed on many subjects (Anderson and Goodman, 1957;
-Billingsley, 1961). The Wald version is the heterogeneity statistic used to
-compare independent estimates of a common quantity (Cochran, 1954). Both test
-the order transition by transition (or state by state), which is more specific
-than global tests of the Markov property for continuous-time multistate models
-(Titman and Putter, 2022).
+*Wald:* for each $(j, \ell)$, keep the histories with
+$\mathrm{se}_{hj\ell} > 0$, $w_h = 1/\mathrm{se}_{hj\ell}^2$,
+$\bar P_{j\ell} = \sum_h w_h \hat P_{hj\ell} / \sum_h w_h$ and
+$Q_{j\ell} = \sum_h w_h (\hat P_{hj\ell} - \bar P_{j\ell})^2 \sim \chi^2_{K-1}$.
 
-**Errors and warnings.** Error if `object` is not a `P2est`, if `min.h < 2`,
-or if `by = "state"` is used with `method = "wald"`. Warning, and a zero-row
-result, if nothing can be tested.
+The column `p.adj` holds Holm-adjusted p-values (Holm, 1979), which control
+the family-wise error rate over all the tests of the table without assuming
+that they are independent.
+
+**Why it is done this way.** The likelihood-ratio and Wald tests pool each
+history over time, so they compare histories that may be observed at
+different times: if the transition probabilities change with time and the mix
+of histories changes too, they reject a process that is first order. The
+log-rank test compares histories only at the same time, which removes that
+confounding; it is the discrete-time version of the log-rank tests of the
+Markov property of Titman and Putter (2022), which group the subjects by
+their past at each time. In simulation (first-order process with
+probabilities changing over time) the log-rank test kept the 5% level and the
+likelihood-ratio test did not; with a homogeneous process both kept it with
+similar power, and the Wald test was anti-conservative in small samples. The
+Wald version is Cochran's (1954) heterogeneity statistic; the
+likelihood-ratio test is the classical test of the order of a Markov chain
+observed on many subjects (Anderson and Goodman, 1957; Billingsley, 1961).
+
+**Errors and warnings.** Error if `object` is neither an `msm2data` nor a
+`P2est` (or is a `P2est` without time-resolved counts, for the log-rank
+test), if `min.h < 2`, or if `by = "state"` is used with `method = "wald"`.
+Warning, and a zero-row result, if nothing can be tested.
 
 **Example**
 
 ```{r mt}
-markov_test(fit)
-markov_test(fit, method = "lrt")
-markov_test(fit, method = "lrt", by = "state")
+markov_test(d)
+markov_test(d, by = "state")
+markov_test(d, method = "lrt")
 ```
 
 ## `print.markov_test()`
@@ -948,6 +987,79 @@ of tests and the table, with `statistic`, `p.value` and `pooled` rounded to `dig
 columns present are rounded). The object keeps full precision. Returns `x`
 invisibly.
 
+## `LMAJ2()` and `plot.LMAJ2()`
+
+**Definition**
+
+```r
+LMAJ2(object, j, t, nsteps = 9L, h = NULL, baseline = c("LMAJ", "Markov AJ"),
+      B = 200, conf.level = 0.95, min.n = 5, seed = NULL)
+## S3 method for class 'LMAJ2'
+plot(x, state, ...)
+```
+
+**What it does.** Estimates, without any Markov assumption, the probability
+of being in each state $n = 1, \dots,$ `nsteps` time units after the landmark
+time $t$ for the subjects in $j$ at $t$, separately for each state $h$ at the
+previous time ($X_{t-1} = h$): the landmark Aalen–Johansen estimator (Putter
+and Spitoni, 2018) by history. It also returns the landmark estimate for all
+the subjects in $j$ at $t$ (`"LMAJ"`), the first-order Aalen–Johansen estimate
+computed on all subjects (`"Markov AJ"`), and the difference of each history
+from the chosen `baseline`, with paired bootstrap intervals.
+
+**Arguments**
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `object` | — | an `msm2data` object |
+| `j`, `t` | — | current state and landmark time |
+| `nsteps` | `9L` | number of time units after `t` |
+| `h` | `NULL` | histories to keep (default: all with at least `min.n` subjects) |
+| `baseline` | `"LMAJ"` | group the histories are compared with |
+| `B` | `200` | bootstrap replicates (0 = point estimates only) |
+| `conf.level` | `0.95` | level of the percentile intervals |
+| `min.n` | `5` | minimum number of subjects of a history at the landmark |
+| `seed` | `NULL` | seed of the bootstrap |
+
+**Value.** An object of class **`LMAJ2`**: `prob` (tibble
+`group, n.subjects, step, time, state, estimate, se, lower, upper`), `diff`
+(tibble `group, baseline, step, time, state, diff, se, lower, upper`),
+`boot` (replicates, groups × steps × states × `B`), and the settings.
+
+**How it works.** In discrete time the Aalen–Johansen estimator is the
+product of the empirical one-step transition matrices,
+$\hat P(t, t + n) = \prod_{u = t + 1}^{t + n} \hat P^{(u)}$, with
+$\hat P^{(u)}_{k m} = N_{km}(u) / Y_k(u - 1)$ computed from the moves in
+`object$moves`. For a landmark group, only the moves of its subjects after
+$t$ enter the counts; for `"Markov AJ"`, those of all subjects. A subject
+censored contributes until its last observation; with complete follow-up the
+estimate is the empirical proportion. The bootstrap resamples subjects and
+recomputes every group in each replicate, so the differences are paired.
+
+**Why it is done this way.** The landmark Aalen–Johansen estimator is
+consistent without the Markov property, because it conditions on the state
+occupied at the landmark (Putter and Spitoni, 2018; Datta and Satten, 2001);
+conditioning additionally on the state at the previous time gives the
+non-parametric version of the second-order prediction. A difference between
+the histories, or between `"LMAJ"` and `"Markov AJ"`, shows that the past
+matters without relying on any model. With the `msdata` coding of
+`as_msdata()`, `mstate::probtrans()` and the landmark construction of
+`mstate::LMAJ()` give exactly the same estimates, provided Breslow ties are
+used (see `as_msdata()`).
+
+**Errors and warnings.** Error for an invalid `t`, `nsteps < 1`, `B < 0`, an
+unknown `j`, or nobody in `j` at `t` with a later observation. Warning when no
+history reaches `min.n` subjects (only the first-order groups are returned).
+
+**Example**
+
+```{r lmaj2}
+lm5 <- LMAJ2(d, j = "SP", t = 5, nsteps = 14, B = 200, seed = 1)
+lm5
+head(lm5$diff[lm5$diff$state == "NIMV", ])
+plot(lm5, state = "NIMV")
+```
+
 # Covariate regression
 
 ## `P2reg()`
@@ -956,7 +1068,7 @@ invisibly.
 
 ```r
 P2reg(object, h, j, l = NULL, formula = ~1, family = stats::binomial("cloglog"),
-      cluster = FALSE, ...)
+      cluster = FALSE, model = c("binary", "multinomial"), ...)
 ```
 
 The examples use the state at admission, which the panel of `msprep2()` keeps
@@ -989,8 +1101,8 @@ Bernoulli variable with probability $\lambda_{hj\ell}(Z)$, the marginal of the
 multinomial transition. The per-destination binomial likelihoods are valid
 marginal likelihoods and give consistent estimators (a composite-likelihood
 argument; Varin, Reid and Firth, 2011), at some loss of efficiency and without
-forcing the fitted probabilities to sum to at most one; a multinomial model
-would impose it. A baseline that depends on time `s` is the usual
+forcing the fitted probabilities to sum to at most one; the multinomial model
+(`model = "multinomial"`, below) imposes it. A baseline that depends on time `s` is the usual
 discrete-time hazard model (Allison, 1982; Tutz and Schmid, 2016), and one that
 depends on the days `d` already spent in the current state is the
 semi-Markov ("clock-reset") assumption of multistate models (Putter, Fiocco
@@ -1009,14 +1121,17 @@ same patient are correlated beyond the model (e.g. unobserved frailty).
 | `l` | `NULL` | destination(s); `NULL` fits one model per **move** $\ell \neq j$ observed from $(h, j)$; staying ($\ell = j$) only on request, and its $e^\beta$ is not a hazard ratio |
 | `formula` | `~1` | **one-sided** formula of baseline covariates (in `object$covariates`) and of the time scales `s` (time; non-homogeneous baseline, e.g. `splines::ns(s, 3)` or `factor(s)`) and `d` (time in the current state; semi-Markov baseline, e.g. `log(d)`) |
 | `family` | `binomial("cloglog")` | GLM family; `exp(coef)` is labelled a hazard ratio only for the cloglog link |
-| `cluster` | `FALSE` | if `TRUE`, cluster-robust standard errors by subject via `sandwich::vcovCL()` |
-| `...` | — | passed to `stats::glm()` |
+| `cluster` | `FALSE` | if `TRUE`, cluster-robust standard errors by subject via `sandwich::vcovCL()` (computed directly for the multinomial model) |
+| `model` | `"binary"` | `"binary"`: one model per destination; `"multinomial"`: one baseline-category logit for staying (reference) and all the moves |
+| `...` | — | passed to `stats::glm()` (binary model only) |
 
 **Value.** An object of class **`P2reg`**, a list with:
 
 | Component | Content |
 |---|---|
-| `models` | named list, one `glm` fit per destination (with the robust covariance in `$P2reg.vcov` when `cluster = TRUE`) |
+| `models` | named list, one `glm` fit per destination (with the robust covariance in `$P2reg.vcov` when `cluster = TRUE`); `NULL` for the multinomial model |
+| `multinom` | multinomial model only: coefficient matrix (one row per move), covariance, outcome levels, terms and factor levels for prediction, non-estimable terms |
+| `model`, `targets` | type of model and destinations |
 | `h`, `j` | labels of the risk set |
 | `states` | state space |
 | `formula`, `family`, `cluster` | settings used |
@@ -1036,6 +1151,31 @@ same patient are correlated beyond the model (e.g. unobserved frailty).
 With `formula = ~1`, the fitted probability equals the sample proportion,
 which is exactly the RPE of `P2est()` (an internal consistency check).
 
+**The multinomial model.** With `model = "multinomial"` the next state, among
+staying in $j$ (reference) and the moves, follows a baseline-category logit,
+
+$$
+P_{hj\ell}(Z) = \frac{\exp(\alpha_{hj\ell} + \beta_{hj\ell}^\top Z)}{1 + \sum_{k \neq j} \exp(\alpha_{hjk} + \beta_{hjk}^\top Z)}, \qquad \ell \neq j,
+$$
+
+so all the probabilities are positive and sum to one; $e^\beta$ is a
+**relative risk ratio** (the factor multiplying the odds of moving to $\ell$
+rather than staying), labelled `RRR` by `summary()`. If `l` is given, rows
+that move to other destinations are left out, so the model is conditional on
+not moving there. It is fitted by Newton–Raphson on the exact log-likelihood:
+the score of move $k$ is $X^\top(y_k - p_k)$ and the information block
+$(k, m)$ is $X^\top \mathrm{diag}\{p_k(1[k = m] - p_m)\} X$, with step
+halving; columns of the design matrix that are not estimable in the risk set
+are dropped and reported, and (quasi-)separation gives a warning. It agrees
+with `nnet::multinom()`; with `formula = ~1` it reproduces the RPE exactly. With
+`cluster = TRUE` the sandwich $V_{\text{model}} \big(\sum_i U_i U_i^\top\big)
+V_{\text{model}}$ is computed with the subject scores $U_i$ and the small-sample
+factor of `sandwich::vcovCL(type = "HC1")`, $\frac{G}{G-1}\frac{n-1}{n-p}$; with
+two outcomes it equals `vcovCL()` of the logistic regression. The
+multinomial logit is the standard model for a categorical outcome (Agresti,
+2013) and models competing transitions jointly in discrete time (Tutz and
+Schmid, 2016).
+
 **Errors and warnings.**
 
 * Error: `cluster = TRUE` without the `sandwich` package.
@@ -1052,6 +1192,8 @@ reg <- P2reg(dc, h = "SP", j = "SP", formula = ~ ingreso_SP, cluster = TRUE)
 reg
 reg_sd <- P2reg(dc, h = "SP", j = "SP", l = c("Recov", "NIMV", "Death"),
                 formula = ~ log(d) + s, cluster = TRUE)        # semi-Markov and time
+reg_mn <- P2reg(dc, h = "SP", j = "SP", formula = ~ ingreso_SP, model = "multinomial")
+summary(reg_mn)
 ```
 
 ## `summary.P2reg()` and `print.summary.P2reg()`
@@ -1163,7 +1305,7 @@ plot(reg_sd)
 
 ```r
 P2reg_all(object, formula = ~1, family = stats::binomial("cloglog"),
-          cluster = FALSE, min.events = 5, ...)
+          cluster = FALSE, min.events = 5, model = c("binary", "multinomial"), ...)
 ## S3 method for class 'P2reg_all'
 predict(object, newdata, ...)
 ```
@@ -1179,8 +1321,8 @@ estimated tensor: **covariate-adjusted multi-step prediction**.
 | Argument | Default | Meaning |
 |---|---|---|
 | `object` | — | an `msm2data` object |
-| `formula`, `family`, `cluster`, `...` | as in `P2reg()` | model for every history |
-| `min.events` | `5` | histories with fewer observed moves keep their nonparametric RPE row |
+| `formula`, `family`, `cluster`, `model`, `...` | as in `P2reg()` | model for every history |
+| `min.events` | `5` | destinations with fewer observed moves from a history keep their nonparametric RPE probability; a history with no destination above it keeps its whole RPE row |
 | `newdata` | — | (for `predict()`) data frame of profiles |
 
 **Value.** `P2reg_all()` returns an object of class **`P2reg_all`**: `fits`
@@ -1191,8 +1333,12 @@ used for the other rows), `pairs` (histories, whether each was modelled, and ter
 $M \times M \times M$ tensor for a single profile, or a list of tensors.
 
 **How it works.** For each modelled history, the predicted move probabilities
-come from the GLMs and staying is one minus their sum (rescaled with a
-warning if they exceed 1); other rows keep the RPE; absorbing states keep
+come from the fitted models and staying is one minus their sum (with binary
+models, rescaled with a warning if they exceed 1); destinations below
+`min.events` keep their RPE probability. With the multinomial model, which is
+conditional on not moving to those destinations, the predicted moves are
+multiplied by one minus their RPE probabilities, so no rescaling is ever
+needed; other rows keep the RPE; absorbing states keep
 probability 1. With `formula = ~1` the tensor equals `P2est()` exactly. If the
 formula uses `s` or `d`, `newdata` must contain them and the tensor is the
 one-step tensor at those values.
@@ -1203,8 +1349,10 @@ propagated by `ckequations()` exactly like the non-parametric tensor.
 Histories with fewer than `min.events` moves keep the non-parametric estimate,
 because a regression there would rest on too few events (the usual guidance
 asks for roughly 5 to 10 events per parameter; Vittinghoff and McCulloch,
-2007). The rescaling when the moves exceed one is a safeguard of the
-per-destination approach; a multinomial model would make it unnecessary.
+2007); with fewer events the binary model may not even have a finite
+maximum likelihood estimate (separation; Albert and Anderson, 1984). The
+rescaling when the moves exceed one is a safeguard of the per-destination
+approach; `model = "multinomial"` makes it unnecessary.
 
 **Errors and warnings.** As in `P2reg()`; `predict()` errors on an empty
 `newdata` and warns when move probabilities had to be rescaled.
@@ -1257,6 +1405,65 @@ needed.
 as_tmat(d)
 ```
 
+## `as_msdata()`
+
+**Definition**
+
+```r
+as_msdata(object, tmat = NULL, ...)
+```
+
+**What it does.** Converts the daily panel of a `prep2()` object into an
+`msdata` object of `mstate` (de Wreede, Fiocco and Putter, 2011): one row per
+subject, sojourn and possible transition out of the state, with columns
+`id, from, to, trans, Tstart, Tstop, time, status` and the covariates.
+
+**Arguments**
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `object` | — | an `msm2data` object |
+| `tmat` | `NULL` | transition matrix in `mstate::transMat()` format; default `as_tmat(object)` |
+| `...` | — | unused |
+
+**Value.** A data frame of class `c("msdata", "data.frame")` with the
+attribute `trans`.
+
+**How it works.** The state of day $t$ is taken to occupy $[t, t + 1)$. Each
+run of consecutive days in the same state is a sojourn starting at its first
+day; it ends at the day of the next state (`status = 1` for the transition
+taken, 0 for the others), or, if no state follows, at the last observed day
+plus 0.5 (censoring strictly after the last day in the state and before the
+next one, which was not observed). Error if a move is not allowed by `tmat`.
+
+**Why it is done this way.** With this coding the continuous-time estimators
+of `mstate` reduce to the discrete-time ones: the jumps of the Nelson–Aalen
+estimator happen at the integer times, with the same numbers at risk. A null
+Cox model with `ties = "breslow"` then gives, through `msfit()` and
+`probtrans()`, exactly the Aalen–Johansen estimates of `LMAJ2()` (checked in
+the test suite to $10^{-10}$), and so does the landmark construction of
+`mstate::LMAJ()`. **Ties matter:** with daily data most transitions are tied,
+and Efron's correction, the default of `survival::coxph()` and hard-coded in
+`mstate::LMAJ()`, changes the cumulative hazards and biases the transition
+probabilities (in a simulation, an estimated probability of 0.656 for an
+empirical proportion of 0.481). Use `ties = "breslow"` for first-order `mstate`
+analyses of daily data.
+
+**Example**
+
+```{r as-msdata}
+ms <- as_msdata(d)
+head(ms)
+strata <- survival::strata      # msfit() needs a literal strata() term
+c0 <- survival::coxph(survival::Surv(Tstart, Tstop, status) ~ strata(trans),
+                      data = ms, ties = "breslow")
+pt <- mstate::probtrans(mstate::msfit(c0, trans = attr(ms, "trans")), predt = 5)
+k  <- match("SP", estados)
+at <- vapply(5 + 1:14, function(tt) max(which(pt[[k]]$time <= tt)), integer(1))
+all.equal(pt[[k]][at, paste0("pstate", match("NIMV", estados))],
+          lm5$prob$estimate[lm5$prob$group == "Markov AJ" & lm5$prob$state == "NIMV"])
+```
+
 ## `compare_order()`
 
 **Definition**
@@ -1284,7 +1491,11 @@ the **first-order** prediction $P(X_{n+1} = \ell \mid X_1 = j)$ from an
 **Value.** An `msm2pred` object (as from `compare2()`) with one group per
 $h$ plus a baseline group labelled `"1st order (mstate)"` (or
 `"1st order (discrete)"` for a `P1est` baseline), columns
-`h, n, estimate, lower, upper`, and the extra attribute `baseline`.
+`h, n, estimate, lower, upper`, and the extra attribute `baseline`. When
+`x` is a `P2boot` fit and `pt` is `P1est()` of the same fit, the baseline
+also has percentile bootstrap intervals, and the attribute `diff` holds, for
+each history and step, the paired difference from the baseline with its
+percentile interval (`h, n, diff, lower, upper`).
 
 **How it works.**
 
@@ -1401,15 +1612,17 @@ head(divergence_table(bt, p1), 10)
 | Class | Created by | Main components | Methods |
 |---|---|---|---|
 | `msm2prep` | `msprep2()` | `panel`, `states`, `absorbing`, `trans`, `transitions`, `subjects`, `issues`, `settings` | `print`, `summary` (and `prep2()` accepts it) |
-| `msm2data` | `prep2()` | `N`, `Y`, `triples`, `pairs`, `states`, `absorbing`, `covariates`, `n`, `ntriples`, `time.range` | `print`, `summary` |
-| `P2est` | `P2est()` | `estimate`, `P`, `P.lower`, `P.upper`, `P.se`, settings | `print` |
+| `msm2data` | `prep2()` | `N`, `Y`, `triples`, `pairs`, `moves`, `states`, `absorbing`, `covariates`, `n`, `ntriples`, `time.range` | `print`, `summary` |
+| `P2est` | `P2est()` | `estimate`, `P`, `P.lower`, `P.upper`, `P.se`, `N`, settings | `print` |
 | `P2boot` | `P2boot()` | a `P2est` plus `boot`, `boot1`, `B` | `print` (and every `P2est` use) |
 | `P1est` | `P1est()` | `estimate`, `P`, `P.lower`, `P.upper`, `P.se`, `boot`, settings | `print` |
 | `probtrans2` | `probtrans2()` | one data frame per starting state, `trans`, `method`, `predt`, `direction`, `h` (also of class `probtrans`) | `plot` |
 | `msm2pred` | `compare2()`, `compare_order()` | data frame `h, n, estimate[, lower, upper]`; attributes `j`, `l`, `bounds`, `bands`, `estimator`, `conf.level`, `boot_curves` (and `baseline` for `compare_order()`) | `print`, `summary`, `plot` |
 | `markov_test` | `markov_test()` | data frame of tests; attributes `method`, `by`, `p.adjust` | `print` |
-| `P2reg` | `P2reg()` | `models` (one `glm` per destination), `h`, `j`, `formula`, `family`, `cluster`, `n`, `n.risk` | `print`, `summary`, `predict`, `plot` |
-| `P2reg_all` | `P2reg_all()` | `fits`, `rpe`, `pairs`, `formula`, `family` | `print`, `summary`, `predict` |
+| `LMAJ2` | `LMAJ2()` | `prob`, `diff`, `boot`, `j`, `t`, `nsteps`, `baseline`, `states`, `conf.level`, `B` | `print`, `plot` |
+| `msdata` | `as_msdata()` | data frame `id, from, to, trans, Tstart, Tstop, time, status`; attribute `trans` | those of `mstate` |
+| `P2reg` | `P2reg()` | `models` (one `glm` per destination) or `multinom`, `model`, `h`, `j`, `formula`, `family`, `cluster`, `n`, `n.risk` | `print`, `summary`, `predict`, `plot` |
+| `P2reg_all` | `P2reg_all()` | `fits`, `rpe`, `pairs`, `formula`, `family`, `model` | `print`, `summary`, `predict` |
 
 # Internal helpers
 
@@ -1433,7 +1646,11 @@ implement the core computations and are documented here for completeness.
 | `.boot_curves()`, `.boot_bands()` | replicate tensors | $n$-step curve of every replicate, and its percentile bands |
 | `.first_from_counts()`, `.boot_curves_first()` | replicate totals, first-order matrices | first-order (history-pooled) matrix of a replicate, and the $n$-step curves of the first-order replicates |
 | `.boot_diff(c1, c2, conf.level)` | two sets of replicate curves | percentile interval of the paired difference at every step and number of leading steps that exclude 0 |
-| `.mt_wald()`, `.mt_lrt_transition()`, `.mt_lrt_state()` | estimate table | the three versions of `markov_test()` |
+| `.mt_counts()`, `.mt_estimates()` | `msm2data` or `P2est` | time-resolved counts and the per-history estimate table used by the tests |
+| `.mt_logrank()`, `.qform(U, V)` | counts | the time-stratified log-rank (Cochran–Mantel–Haenszel) statistics, and $U^\top V^{-} U$ with a generalised inverse |
+| `.mt_wald()`, `.mt_lrt_transition()`, `.mt_lrt_state()` | estimate table | the Wald and likelihood-ratio versions of `markov_test()` |
+| `.aj_discrete()` | moves of a group | discrete-time Aalen–Johansen estimator (product of the empirical one-step matrices) used by `LMAJ2()` |
+| `.p2reg_multinom()`, `.mn_fit()`, `.mn_probs()`, `.mn_predict()`, `.ginv_sym()` | risk set, design matrix | the multinomial model of `P2reg()`: data, Newton–Raphson fit, probabilities, prediction and a symmetric generalised inverse |
 | `.pt_frame()`, `.boot_sd_second()`, `.boot_sd_first()`, `.trans_matrix()` | predictions | one `probtrans` data frame, the bootstrap SDs of its curves and the `transMat`-style matrix of a fit |
 | `` `%||%`(a, b) `` | two values | returns `b` when `a` is `NULL`, otherwise `a` |
 
@@ -1444,6 +1661,11 @@ round(mstate2:::.propagate(Q, hi = 1, ji = 2, nsteps = 3, M = 7), 3)   # from (N
 ```
 
 # References
+
+Agresti, A. (2013). *Categorical Data Analysis* (3rd ed.). Wiley.
+
+Albert, A. and Anderson, J. A. (1984). On the existence of maximum likelihood
+estimates in logistic regression models. *Biometrika*, 71(1), 1–10.
 
 Allison, P. D. (1982). Discrete-time methods for the analysis of event
 histories. *Sociological Methodology*, 13, 61–98.
@@ -1466,6 +1688,11 @@ binomial proportion. *Statistical Science*, 16(2), 101–133.
 Cochran, W. G. (1954). The combination of estimates from different
 experiments. *Biometrics*, 10(1), 101–129.
 
+Datta, S. and Satten, G. A. (2001). Validity of the Aalen–Johansen
+estimators of stage occupation probabilities and Nelson–Aalen estimators of
+integrated transition hazards for non-Markov models. *Statistics & Probability
+Letters*, 55(4), 403–411.
+
 Davison, A. C. and Hinkley, D. V. (1997). *Bootstrap Methods and their
 Application*. Cambridge University Press.
 
@@ -1481,6 +1708,10 @@ Holm, S. (1979). A simple sequentially rejective multiple test procedure.
 Liang, K.-Y. and Zeger, S. L. (1986). Longitudinal data analysis using
 generalized linear models. *Biometrika*, 73(1), 13–22.
 
+Mantel, N. and Haenszel, W. (1959). Statistical aspects of the analysis of
+data from retrospective studies of disease. *Journal of the National Cancer
+Institute*, 22(4), 719–748.
+
 Najera-Zuloaga, J., Besalú, M. and Gómez Melis, G. (2025). Second-order Markov
 multistate models: nonparametric estimation and inference. Manuscript
 submitted for publication.
@@ -1492,6 +1723,10 @@ survival data with application to breast cancer data. *Biometrics*, 34(1),
 Putter, H., Fiocco, M. and Geskus, R. B. (2007). Tutorial in biostatistics:
 competing risks and multi-state models. *Statistics in Medicine*, 26(11),
 2389–2430.
+
+Putter, H. and Spitoni, C. (2018). Non-parametric estimation of transition
+probabilities in non-Markov multi-state models: the landmark Aalen–Johansen
+estimator. *Statistical Methods in Medical Research*, 27(7), 2081–2092.
 
 Schenker, N. and Gentleman, J. F. (2001). On judging the significance of
 differences by examining the overlap between confidence intervals. *The

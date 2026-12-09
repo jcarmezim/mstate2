@@ -18,9 +18,10 @@ the variables used in the formula.}
 For a single-row \code{newdata}, an \eqn{M \times M \times M} tensor
   in \code{P[j, l, h]} layout; otherwise a list of such tensors, one per row.
   For every modelled history the predicted move probabilities are taken
-  from the GLMs and the probability of staying is one minus their sum (if
-  the predicted moves sum to more than 1, they are rescaled to 1 and a
-  warning is given). Non-modelled histories keep their RPE row, and
+  from the fitted models and the probability of staying is one minus their
+  sum (with binary models, if the predicted moves sum to more than 1, they
+  are rescaled to 1 and a warning is given; the multinomial model never
+  needs it). Non-modelled histories keep their RPE row, and
   absorbing states keep probability 1.
 }
 \description{

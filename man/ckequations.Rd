@@ -26,6 +26,21 @@ Computes \eqn{P_{hj\ell}(1,n) = P(X_{n+1} = \ell \mid X_1 = j, X_0 = h)} for \eq
 \details{
 Step \eqn{n} is the probability of being in \eqn{\ell} at time \eqn{s = n + 1}; \eqn{n = 1} is the one-step probability \eqn{P_{hj\ell}}. The evolution intervals are obtained by propagating the tensors of lower and upper confidence limits in the same way.
 }
+\section{Coverage of the evolution intervals}{
+
+Propagating the tensors of lower and upper one-step limits does not give a
+confidence interval for the n-step probability: all one-step limits are put
+at their extremes at once, so the band is valid at \eqn{n = 1} only and
+becomes increasingly conservative afterwards. In a simulation (3 states,
+150 subjects, 200 replicates; \code{desarrollo/simulaciones/sim_evolution.R}
+in the source repository) the evolution intervals had 95.5\% coverage at
+\eqn{n = 1} and 100\% at every \eqn{n \ge 2}, with widths growing from
+0.12 to 0.67 by \eqn{n = 8}; percentile bootstrap intervals from a
+\code{\link{P2boot}} fit kept 94-95.5\% coverage at every step with widths
+of 0.12-0.14, about five times narrower at \eqn{n = 8}. For inference on
+n-step probabilities, use a \code{P2boot} fit.
+}
+
 \section{Why the chain on pairs}{
 
 A second-order chain on \eqn{M} states is a first-order chain on the \eqn{M^2} pairs of consecutive states, a standard representation of higher-order Markov chains (e.g. Benson, Gleich and Lim, 2017). Multiplying the pair distribution by its transition matrix once per step gives the extended Chapman-Kolmogorov relation of Najera-Zuloaga, Besalu and Gomez Melis (2025) exactly, at a cost linear in the horizon, without enumerating the \eqn{M^{n-1}} paths.

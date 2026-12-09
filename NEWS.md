@@ -3,6 +3,26 @@
 Extensions beyond the methods paper, rebuilt on the current version of the
 package:
 
+* `as_msdata()`: converts the daily panel of a `prep2()` object into an
+  `mstate::msdata` data frame (the state of day t occupies [t, t + 1)), so
+  that `mstate::coxph`/`msfit()`/`probtrans()`/`LMAJ()` can be run on the
+  same data. With `ties = "breslow"` in `coxph()`, mstate's Aalen-Johansen
+  and landmark Aalen-Johansen estimates coincide exactly with `LMAJ2()`.
+  Note: on daily data the default Efron ties of `coxph()` (hard-coded in
+  `mstate::LMAJ()`) bias these estimates; use Breslow ties.
+* `P2reg()` and `P2reg_all()` gain `model = "multinomial"`: a single
+  baseline-category logit per history (staying as reference), so the
+  predicted probabilities always sum to one; `exp(coef)` is a relative risk
+  ratio. Fitted by Newton-Raphson (agrees with `nnet::multinom()`), with
+  cluster-robust standard errors by subject.
+* `compare_order()`: with a `P1est()` built from a `P2boot` fit, the
+  first-order baseline now has percentile bootstrap intervals too, and the
+  paired difference of each history from the baseline, with its bootstrap
+  interval, is returned (attribute `diff`).
+* Documentation: the evolution intervals of `ckequations()`, `compare2()` and
+  `overlap_step()` are very conservative beyond the first step (100% coverage
+  and up to five times the width of bootstrap intervals in simulation); use a
+  `P2boot` fit for inference.
 * `prep2()` gains `covariates` (baseline covariates carried into `triples`;
   by default those of an `msprep2()` result), and stores in `triples` the time
   already spent in the current state (`d`) and, in `pairs`, every one-step

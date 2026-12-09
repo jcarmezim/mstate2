@@ -78,3 +78,53 @@ test_that("LMAJ2 checks its arguments", {
   expect_error(LMAJ2(d, j = "B", t = c(2, 3)), "single")
   expect_warning(LMAJ2(d, j = "B", t = 2, B = 0, min.n = 1e6), "min.n")
 })
+
+test_that("as_msdata() + mstate reproduce the Markov and landmark AJ of LMAJ2 exactly (Breslow ties)", {
+  skip_if_not_installed("mstate")
+  strata <- survival::strata                 # msfit() needs a literal strata() term
+  pan <- lm_panel(1500, 6)
+  set.seed(6)
+  cens <- 2 + stats::rgeom(1500, 0.1)
+  pan <- pan[pan$time <= cens[pan$id], ]
+  d <- prep2(pan, states = c("A", "B", "C"), absorbing = "C")
+  ms <- as_msdata(d)
+  expect_s3_class(ms, "msdata")
+  expect_equal(unname(attr(ms, "trans")), unname(as_tmat(d)))
+  ## Markov AJ = mstate::probtrans on a null Cox model with Breslow ties
+  c0 <- survival::coxph(survival::Surv(Tstart, Tstop, status) ~ strata(trans), data = ms, ties = "breslow")
+  pt <- suppressWarnings(mstate::probtrans(mstate::msfit(c0, trans = attr(ms, "trans")), predt = 3)[[2]])
+  lm <- LMAJ2(d, j = "B", t = 3, nsteps = 4, B = 0)
+  idx <- vapply(3 + 1:4, function(tt) max(which(pt$time <= tt)), integer(1))
+  expect_equal(pt$pstate3[idx], lm$prob$estimate[lm$prob$group == "Markov AJ" & lm$prob$state == "C"], tolerance = 1e-10)
+  ## landmark AJ = mstate's LMAJ construction with Breslow ties
+  xs <- mstate::xsect(ms, 3)
+  msl <- mstate::cutLMms(ms, LM = 3)
+  msl <- msl[msl$id %in% xs$id[xs$state == 2], ]
+  msl$trans <- factor(msl$trans)
+  c1 <- survival::coxph(survival::Surv(Tstart, Tstop, status) ~ strata(trans), data = msl, ties = "breslow")
+  m1 <- mstate::msfit(c1, trans = attr(ms, "trans"))
+  ## as in mstate::LMAJ(): map the strata back to the original transition numbers
+  orig <- as.numeric(c1$xlevels$`strata(trans)`)
+  rec <- levels(factor(as.numeric(msl$trans)))
+  m1$Haz$trans <- orig[match(as.character(m1$Haz$trans), rec)]
+  m1$varHaz$trans1 <- orig[match(as.character(m1$varHaz$trans1), rec)]
+  m1$varHaz$trans2 <- orig[match(as.character(m1$varHaz$trans2), rec)]
+  pl <- suppressWarnings(mstate::probtrans(m1, predt = 3)[[2]])
+  idx <- vapply(3 + 1:4, function(tt) max(which(pl$time <= tt)), integer(1))
+  expect_equal(pl$pstate3[idx], lm$prob$estimate[lm$prob$group == "LMAJ" & lm$prob$state == "C"], tolerance = 1e-10)
+})
+
+test_that("as_msdata() codes sojourns, censoring and covariates", {
+  p <- data.frame(id = c(1, 1, 1, 1, 2, 2), time = c(0, 1, 2, 3, 0, 1),
+                  state = c("A", "A", "B", "C", "A", "B"), age = c(50, 50, 50, 50, 60, 60))
+  d <- prep2(p, states = c("A", "B", "C"), absorbing = "C", covariates = "age")
+  ms <- as_msdata(d)
+  ## subject 1: A on [0, 2) -> B; B on [2, 3) -> C; subject 2: A on [0, 1) -> B, B censored at 1.5
+  s1 <- ms[ms$id == 1 & ms$status == 1, ]
+  expect_equal(s1$Tstart, c(0, 2)); expect_equal(s1$Tstop, c(2, 3))
+  s2 <- ms[ms$id == 2 & ms$from == 2, ]
+  expect_true(all(s2$Tstop == 1.5 & s2$status == 0))
+  expect_true(all(ms$age[ms$id == 2] == 60))
+  tm <- matrix(NA, 3, 3); tm[1, 2] <- 1L
+  expect_error(as_msdata(d, tmat = tm), "not allowed")
+})

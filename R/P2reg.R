@@ -80,8 +80,27 @@
 #'   \code{sandwich::vcovCL()} (requires the \pkg{sandwich} package). Relevant
 #'   when a subject can contribute more than one at-risk instant to the same
 #'   (h, j) risk set. Default FALSE (model-based standard errors).
-#' @param ... Passed to \code{\link[stats]{glm}}.
+#' @param model \code{"binary"} (default): one binary model per destination, as
+#'   described above (cause-specific hazards). \code{"multinomial"}: a single
+#'   baseline-category (multinomial) logit for the next state, with staying in
+#'   \eqn{j} as the reference category and one linear predictor per move,
+#'   \deqn{P_{hj\ell}(Z) = \frac{\exp(\alpha_{hj\ell} + Z'\beta_{hj\ell})}{1 +
+#'   \sum_{k \ne j} \exp(\alpha_{hjk} + Z'\beta_{hjk})},}
+#'   so the predicted probabilities of all the moves and of staying are
+#'   positive and always sum to one (Agresti, 2013, Ch. 8; Tutz and Schmid,
+#'   2016, Ch. 8). \eqn{\exp(\beta)} is then a relative risk ratio: the
+#'   multiplicative effect on the odds of moving to \eqn{\ell} rather than
+#'   staying. If \code{l} is given, rows moving to other destinations are left
+#'   out, so the model is conditional on not moving there. \code{family} is
+#'   ignored. The fit is by Newton-Raphson on the exact likelihood (it agrees
+#'   with \code{nnet::multinom}), and with \code{formula = ~1} it reproduces
+#'   the RPE exactly. With \code{cluster = TRUE} the sandwich covariance is
+#'   computed directly (same small-sample factor as
+#'   \code{sandwich::vcovCL(type = "HC1")}).
+#' @param ... Passed to \code{\link[stats]{glm}} (binary model only).
 #' @references
+#' Agresti, A. (2013). \emph{Categorical Data Analysis} (3rd ed.). Wiley.
+#'
 #' Allison, P. D. (1982). Discrete-time methods for the analysis of event
 #' histories. \emph{Sociological Methodology}, 13, 61-98.
 #'
@@ -106,7 +125,9 @@
 #' an object-oriented implementation of clustered covariances in R.
 #' \emph{Journal of Statistical Software}, 95(1), 1-36.
 #' @return An object of class "P2reg": a list with \code{models} (one
-#'   \code{stats::glm} fit per destination state, named by state), \code{h},
+#'   \code{stats::glm} fit per destination state, named by state; \code{NULL}
+#'   for the multinomial model, stored in \code{multinom} instead),
+#'   \code{model}, \code{h},
 #'   \code{j}, \code{states}, \code{formula}, \code{family}, \code{cluster},
 #'   \code{n} (subjects at risk) and \code{n.risk} (at-risk instants).
 #' @examples
@@ -135,10 +156,12 @@
 #' summary(reg)
 #' @export
 P2reg <- function(object, h, j, l = NULL, formula = ~1,
-                  family = stats::binomial("cloglog"), cluster = FALSE, ...) {
+                  family = stats::binomial("cloglog"), cluster = FALSE,
+                  model = c("binary", "multinomial"), ...) {
 
   # Check the arguments.
   stopifnot(inherits(object, "msm2data"))
+  model <- match.arg(model)
   if (cluster && !requireNamespace("sandwich", quietly = TRUE))
     stop("Package 'sandwich' is required for cluster = TRUE.", call. = FALSE)
   states <- object$states
@@ -174,6 +197,19 @@ P2reg <- function(object, h, j, l = NULL, formula = ~1,
          "`formula` uses variable(s) that are not covariates of `object` (or s, d): ",
          paste(miss, collapse = ", "), call. = FALSE)
 
+  # Multinomial: one baseline-category logit for staying (reference) and the moves jointly, so the predicted probabilities of the moves always sum to less than one.
+  if (model == "multinomial") {
+    targets <- setdiff(targets, jlab)
+    if (!length(targets))
+      stop("With model = \"multinomial\", `l` must include at least one destination other than j.", call. = FALSE)
+    mn <- .p2reg_multinom(risk, rhs, formula, jlab, targets, cluster, hlab)
+    return(structure(list(models = NULL, multinom = mn, model = "multinomial",
+                          targets = targets, h = hlab, j = jlab, states = states,
+                          formula = formula, family = NULL, cluster = cluster,
+                          n = dplyr::n_distinct(risk$id), n.risk = nrow(risk)),
+                     class = "P2reg"))
+  }
+
   # One binary GLM per destination: the response is 1 for the rows that moved to l and 0 for all the others in the same risk set (staying or moving elsewhere), the usual cause-specific hazard construction. The formula is evaluated in its own environment, so that functions such as splines::ns() are found. With cluster = TRUE, the cluster-robust covariance by subject is stored with the fit.
   fm <- stats::as.formula(paste0(".y ~ ", deparse1(rhs)), env = environment(formula))
   fit_one <- function(tgt) {
@@ -191,7 +227,7 @@ P2reg <- function(object, h, j, l = NULL, formula = ~1,
   }
   fits <- stats::setNames(purrr::map(targets, fit_one), targets)
 
-  structure(list(models = fits, h = hlab, j = jlab, states = states,
+  structure(list(models = fits, model = "binary", h = hlab, j = jlab, states = states,
                  formula = formula, family = family, cluster = cluster,
                  n = dplyr::n_distinct(risk$id), n.risk = nrow(risk)),
             class = "P2reg")
@@ -231,6 +267,16 @@ P2reg <- function(object, h, j, l = NULL, formula = ~1,
 #' @export
 predict.P2reg <- function(object, newdata, type = "response", ...) {
 
+  # Multinomial: the probabilities of the modelled moves (staying is the remainder); a requested destination never observed from (h, j) has probability 0.
+  if (identical(object$model, "multinomial")) {
+    P <- .mn_predict(object$multinom, newdata)
+    out <- matrix(0, nrow(newdata), length(object$targets),
+                  dimnames = list(rownames(newdata), object$targets))
+    obs <- intersect(object$targets, colnames(P))
+    out[, obs] <- P[, obs]
+    return(out)
+  }
+
   # One column per destination model, evaluated on the same newdata (vapply and matrix() keep the destination names even with one row).
   out <- vapply(object$models, \(fit) unname(stats::predict(fit, newdata = newdata, type = type, ...)),
                 numeric(nrow(newdata)))
@@ -241,6 +287,17 @@ predict.P2reg <- function(object, newdata, type = "response", ...) {
 # Short description of a fit: risk set, destinations, subjects and instants, covariates and type of standard errors.
 #' @export
 print.P2reg <- function(x, ...) {
+  if (identical(x$model, "multinomial")) {
+    m <- x$multinom
+    cat(sprintf("<P2reg>  multinomial logit model from (h, j) = (%s, %s)\n", x$h, x$j))
+    cat(sprintf("  outcomes: %s (reference) vs %s\n", m$levels[1L], paste(m$levels[-1L], collapse = ", ")))
+    cat(sprintf("  %d subject(s), %d at-risk instant(s)%s\n", x$n, x$n.risk,
+                if (m$n.excluded > 0) sprintf(" (%d moving to other destinations excluded)", m$n.excluded) else ""))
+    cat(sprintf("  covariates   : %s\n", deparse1(x$formula[[length(x$formula)]])))
+    if (length(m$aliased)) cat(sprintf("  not estimable: %s\n", paste(m$aliased, collapse = ", ")))
+    cat(sprintf("  std. errors  : %s\n", if (x$cluster) "cluster-robust (subject id)" else "model-based"))
+    return(invisible(x))
+  }
   cat(sprintf("<P2reg>  %d destination-specific %s hazard model(s) from (h, j) = (%s, %s)\n",
               length(x$models), x$family$link, x$h, x$j))
   cat(sprintf("  destinations: %s\n", paste(names(x$models), collapse = ", ")))
@@ -256,6 +313,23 @@ summary.P2reg <- function(object, conf.level = 0.95, ...) {
   .check_conf_level(conf.level)
   z <- stats::qnorm(1 - (1 - conf.level) / 2)
   hr_ok <- identical(object$family$link, "cloglog")
+
+  # Multinomial: one block of coefficients per move, contrasted with staying; exp(coef) is a relative risk ratio (the odds of moving to l rather than staying).
+  if (identical(object$model, "multinomial")) {
+    m <- object$multinom
+    b <- as.vector(t(m$coef))
+    se <- sqrt(pmax(diag(m$vcov), 0))
+    out <- data.frame(l = rep(rownames(m$coef), each = ncol(m$coef)),
+                      term = rep(colnames(m$coef), nrow(m$coef)),
+                      estimate = b, se = se) |>
+      dplyr::mutate(RRR = exp(estimate),
+                    RRR.lower = exp(estimate - z * se),
+                    RRR.upper = exp(estimate + z * se),
+                    p.value = 2 * stats::pnorm(-abs(estimate / se)))
+    return(structure(out, class = c("summary.P2reg", "data.frame"),
+                     h = object$h, j = object$j, cluster = object$cluster,
+                     link = "mlogit", reference = m$levels[1L], conf.level = conf.level))
+  }
 
   one_model <- function(fit, tgt) {
     V <- if (!is.null(fit$P2reg.vcov)) fit$P2reg.vcov else stats::vcov(fit)
@@ -280,14 +354,20 @@ summary.P2reg <- function(object, conf.level = 0.95, ...) {
 # Printed summary: risk set, link and type of standard errors, then the rounded table.
 #' @export
 print.summary.P2reg <- function(x, digits = 4, ...) {
-  cat(sprintf("<P2reg>  discrete-time cause-specific hazard regression, (h, j) = (%s, %s)\n",
+  cat(sprintf("<P2reg>  %s, (h, j) = (%s, %s)\n",
+              if (identical(attr(x, "link"), "mlogit")) "multinomial logit regression of the next state"
+              else "discrete-time cause-specific hazard regression",
               attr(x, "h"), attr(x, "j")))
-  cat(sprintf("  link: %s%s\n", attr(x, "link"),
-              if (attr(x, "link") == "cloglog") " (exp(coef) is a hazard ratio)" else ""))
+  if (identical(attr(x, "link"), "mlogit"))
+    cat(sprintf("  multinomial logit, reference = staying in %s (exp(coef) is a relative risk ratio, RRR)\n",
+                attr(x, "reference")))
+  else
+    cat(sprintf("  link: %s%s\n", attr(x, "link"),
+                if (attr(x, "link") == "cloglog") " (exp(coef) is a hazard ratio)" else ""))
   cat(sprintf("  %.0f%% CIs; %s standard errors\n", 100 * attr(x, "conf.level"),
               if (isTRUE(attr(x, "cluster"))) "cluster-robust (subject id)" else "model-based"))
   y <- x
-  for (nm in intersect(names(y), c("estimate", "se", "HR", "HR.lower", "HR.upper",
+  for (nm in intersect(names(y), c("estimate", "se", "HR", "HR.lower", "HR.upper", "RRR", "RRR.lower", "RRR.upper",
                                    "exp.coef", "exp.lower", "exp.upper", "p.value")))
     y[[nm]] <- round(y[[nm]], digits)
   print(as.data.frame(y), row.names = FALSE)
@@ -299,7 +379,7 @@ print.summary.P2reg <- function(x, digits = 4, ...) {
 `[.summary.P2reg` <- function(x, ...) {
   out <- NextMethod()
   if (is.data.frame(out)) {
-    for (a in c("h", "j", "cluster", "link", "conf.level")) attr(out, a) <- attr(x, a)
+    for (a in c("h", "j", "cluster", "link", "reference", "conf.level")) attr(out, a) <- attr(x, a)
     class(out) <- class(x)
   }
   out
@@ -347,14 +427,15 @@ plot.P2reg <- function(x, conf.level = 0.95, terms = NULL, col = "#1E2761",
   if (!is.null(terms)) sm <- sm[sm$term %in% terms, , drop = FALSE]
   if (!nrow(sm)) stop("No covariate terms to plot.", call. = FALSE)
   hr <- identical(attr(sm, "link"), "cloglog")
-  est <- if (hr) sm$HR else sm$exp.coef
-  lo  <- if (hr) sm$HR.lower else sm$exp.lower
-  up  <- if (hr) sm$HR.upper else sm$exp.upper
+  rrr <- identical(attr(sm, "link"), "mlogit")
+  est <- if (hr) sm$HR else if (rrr) sm$RRR else sm$exp.coef
+  lo  <- if (hr) sm$HR.lower else if (rrr) sm$RRR.lower else sm$exp.lower
+  up  <- if (hr) sm$HR.upper else if (rrr) sm$RRR.upper else sm$exp.upper
   k <- nrow(sm)
   y <- rev(seq_len(k))
 
   # Points and intervals on a log scale, with a reference line at 1 and one labelled row per destination and term.
-  if (is.null(xlab)) xlab <- if (hr) "Hazard ratio (log scale)" else "exp(coef) (log scale)"
+  if (is.null(xlab)) xlab <- if (hr) "Hazard ratio (log scale)" else if (rrr) "Relative risk ratio vs staying (log scale)" else "exp(coef) (log scale)"
   if (is.null(main)) main <- sprintf("(h, j) = (%s, %s)", x$h, x$j)
   op <- graphics::par(mar = c(4.5, max(8, max(nchar(paste(sm$l, sm$term))) * 0.55), 2.5, 1))
   on.exit(graphics::par(op))
@@ -395,7 +476,8 @@ plot.P2reg <- function(x, conf.level = 0.95, terms = NULL, col = "#1E2761",
 #'   (data frame of histories, whether each was modelled, which terms were
 #'   not estimable in it or why it was not modelled, and \code{kept_rpe}, the
 #'   destinations with fewer than \code{min.events} moves kept at the RPE), \code{formula},
-#'   \code{family}, \code{states}, \code{absorbing}.
+#'   \code{family} (\code{NULL} for the multinomial model), \code{model},
+#'   \code{states}, \code{absorbing}.
 #' @section Why this construction:
 #' Each move is modelled as in \code{\link{P2reg}} and staying in \eqn{j} is
 #' obtained as one minus the moves, so every row of the predicted tensor is a
@@ -408,10 +490,16 @@ plot.P2reg <- function(x, conf.level = 0.95, terms = NULL, col = "#1E2761",
 #' 1984) (the usual guidance asks for roughly 5 to
 #' 10 events per parameter; Vittinghoff and McCulloch, 2007). If the predicted
 #' moves add up to more than one (possible because the per-destination models
-#' are fitted separately), they are rescaled with a warning; a multinomial
-#' model would avoid this and is a natural extension.
+#' are fitted separately), they are rescaled with a warning. With
+#' \code{model = "multinomial"} this cannot happen: the moves of each history
+#' are modelled jointly by a multinomial logit (see \code{\link{P2reg}}),
+#' conditional on not moving to the destinations kept at the RPE, and the
+#' predicted moves are multiplied by the probability of not going there; with
+#' \code{formula = ~1} the predicted tensor is then exactly the RPE.
 #'
 #' @references
+#' Agresti, A. (2013). \emph{Categorical Data Analysis} (3rd ed.). Wiley.
+#'
 #' Albert, A. and Anderson, J. A. (1984). On the existence of maximum
 #' likelihood estimates in logistic regression models. \emph{Biometrika},
 #' 71(1), 1-10.
@@ -438,7 +526,9 @@ plot.P2reg <- function(x, conf.level = 0.95, terms = NULL, col = "#1E2761",
 #' ckequations(P70, h = "A", j = "B", l = "C", nsteps = 4)
 #' @export
 P2reg_all <- function(object, formula = ~1, family = stats::binomial("cloglog"),
-                      cluster = FALSE, min.events = 5, ...) {
+                      cluster = FALSE, min.events = 5,
+                      model = c("binary", "multinomial"), ...) {
+  model <- match.arg(model)
 
   # The non-parametric fit (kept for the histories that are not modelled) and the histories (h, j) with j transient.
   stopifnot(inherits(object, "msm2data"))
@@ -463,7 +553,8 @@ P2reg_all <- function(object, formula = ~1, family = stats::binomial("cloglog"),
   # P2reg() for every history with enough moves; terms that cannot be estimated in a history (glm() returns NA, typically a covariate constant in its risk set) are recorded.
   # A history where the model cannot be fitted at all (a categorical covariate with a single level in its risk set) keeps the RPE, and the reason is recorded.
   fit_one <- function(hh, jj, dest) {
-    tryCatch(P2reg(object, h = hh, j = jj, l = dest, formula = formula, family = family, cluster = cluster, ...),
+    tryCatch(P2reg(object, h = hh, j = jj, l = dest, formula = formula, family = family,
+                   cluster = cluster, model = model, ...),
              error = function(e) if (grepl("single value", conditionMessage(e))) NULL else stop(e))
   }
   modelled <- dplyr::filter(histories, modelled)
@@ -472,7 +563,8 @@ P2reg_all <- function(object, formula = ~1, family = stats::binomial("cloglog"),
   failed <- names(fits)[purrr::map_lgl(fits, is.null)]
   fits <- purrr::compact(fits)
   aliased <- purrr::map_chr(fits, \(fit) {
-    na_terms <- unique(unlist(purrr::map(fit$models, \(m) names(which(is.na(stats::coef(m)))))))
+    na_terms <- if (identical(fit$model, "multinomial")) fit$multinom$aliased else
+      unique(unlist(purrr::map(fit$models, \(m) names(which(is.na(stats::coef(m)))))))
     paste(na_terms, collapse = ", ")
   })
   pairs <- histories |>
@@ -485,14 +577,16 @@ P2reg_all <- function(object, formula = ~1, family = stats::binomial("cloglog"),
     as.data.frame()
 
   structure(list(fits = fits, rpe = rpe, pairs = pairs, formula = formula,
-                 family = family, states = object$states, absorbing = object$absorbing),
+                 family = if (model == "binary") family, model = model,
+                 states = object$states, absorbing = object$absorbing),
             class = "P2reg_all")
 }
 
 # Short description: link, covariates, histories modelled and terms that could not be estimated.
 #' @export
 print.P2reg_all <- function(x, ...) {
-  cat(sprintf("<P2reg_all>  covariate-adjusted second-order model (%s link)\n", x$family$link))
+  cat(sprintf("<P2reg_all>  covariate-adjusted second-order model (%s)\n",
+              if (identical(x$model, "multinomial")) "multinomial logit" else paste(x$family$link, "link")))
   cat(sprintf("  covariates  : %s\n", deparse1(x$formula[[length(x$formula)]])))
   cat(sprintf("  histories   : %d modelled, %d kept at the RPE\n",
               sum(x$pairs$modelled), sum(!x$pairs$modelled)))
@@ -528,9 +622,10 @@ summary.P2reg_all <- function(object, conf.level = 0.95, ...) {
 #' @return For a single-row \code{newdata}, an \eqn{M \times M \times M} tensor
 #'   in \code{P[j, l, h]} layout; otherwise a list of such tensors, one per row.
 #'   For every modelled history the predicted move probabilities are taken
-#'   from the GLMs and the probability of staying is one minus their sum (if
-#'   the predicted moves sum to more than 1, they are rescaled to 1 and a
-#'   warning is given). Non-modelled histories keep their RPE row, and
+#'   from the fitted models and the probability of staying is one minus their
+#'   sum (with binary models, if the predicted moves sum to more than 1, they
+#'   are rescaled to 1 and a warning is given; the multinomial model never
+#'   needs it). Non-modelled histories keep their RPE row, and
 #'   absorbing states keep probability 1.
 #' @export
 predict.P2reg_all <- function(object, newdata, ...) {
@@ -551,6 +646,11 @@ predict.P2reg_all <- function(object, newdata, ...) {
           invokeRestart("muffleWarning"))
       pr <- stats::setNames(as.numeric(pm[1L, ]), colnames(pm))   # keeps names with one move
       row <- object$rpe$P[fit$j, , fit$h]                # destinations not modelled keep their RPE
+      if (identical(fit$model, "multinomial")) {
+        # the multinomial model is conditional on not moving to the destinations kept at the RPE: rescale its moves by the probability of not going there
+        rare <- setdiff(names(row), c(fit$j, names(pr)))
+        pr <- pr * (1 - sum(row[rare]))
+      }
       row[names(pr)] <- pr
       out_j <- setdiff(names(row), fit$j)
       tot <- sum(row[out_j])
@@ -573,4 +673,123 @@ predict.P2reg_all <- function(object, newdata, ...) {
     warning("Some terms are not estimable in some histories (the covariate is constant ",
             "in their risk set) and were set to 0; see print(object).", call. = FALSE)
   if (length(out) == 1L) out[[1L]] else out
+}
+
+# internal: multinomial (baseline-category) logit for one history (h, j). The outcome is the next state among staying in j (the reference category) and the modelled moves: P(X_s = l | X_{s-1} = j, X_{s-2} = h, Z) = exp(eta_l) / (1 + sum_k exp(eta_k)). Rows moving to a destination that is not modelled are left out, so the model is conditional on not moving there. Columns of the design matrix that are not estimable in this risk set (aliased, e.g. a covariate constant in it) are dropped, as glm() does, and recorded. Fitted by Newton-Raphson on the exact log-likelihood (Agresti, 2013, Sec. 8.1), so the fit with ~1 reproduces the observed proportions exactly.
+.p2reg_multinom <- function(risk, rhs, formula, jlab, targets, cluster, hlab) {
+  dat <- risk[as.character(risk$l) %in% c(jlab, targets), ]
+  lev <- c(jlab, targets)
+  lev <- lev[lev %in% as.character(dat$l)]
+  if (length(lev) < 2L)
+    stop("Fewer than two observed outcomes from (h, j) = (", hlab, ", ", jlab, "): nothing to model.", call. = FALSE)
+
+  # Design matrix of the covariates; its terms, factor levels and contrasts are kept for prediction. Rows with missing covariates are dropped.
+  fr <- stats::as.formula(paste("~", deparse1(rhs)), env = environment(formula))
+  mf <- stats::model.frame(fr, data = dat, na.action = stats::na.omit)
+  tt <- stats::terms(mf)
+  X <- tryCatch(stats::model.matrix(tt, mf),
+                error = function(e) {
+                  if (grepl("contrasts can be applied only to factors", conditionMessage(e)))
+                    stop("A categorical covariate takes a single value in the risk set of (h, j) = (", hlab, ", ", jlab,
+                         "), so its effect cannot be estimated there.", call. = FALSE)
+                  stop(e)
+                })
+  omit <- stats::na.action(mf)
+  if (length(omit)) dat <- dat[-omit, ]
+  y <- as.character(dat$l)
+  q <- qr(X)
+  kept <- sort(q$pivot[seq_len(q$rank)])
+  aliased <- colnames(X)[-kept]
+  X <- X[, kept, drop = FALSE]
+
+  # Fit and covariances: model-based = inverse observed information; with cluster = TRUE, the cluster-robust sandwich by subject (scores summed within subject; small-sample factor G/(G-1) (n-1)/(n-p), as sandwich::vcovCL(type = "HC1"); Zeileis, Koll and Graham, 2020).
+  Y <- outer(y, lev, "==") * 1
+  fit <- .mn_fit(X, Y)
+  cn <- as.vector(t(outer(lev[-1L], colnames(X), paste, sep = ":")))
+  V <- fit$vcov
+  if (cluster) {
+    R <- (Y - fit$probs)[, -1L, drop = FALSE]
+    U <- do.call(cbind, lapply(seq_len(ncol(R)), \(k) R[, k] * X))
+    Uc <- rowsum(U, dat$id)
+    G <- nrow(Uc)
+    n <- nrow(X)
+    p <- ncol(U)
+    V <- V %*% crossprod(Uc) %*% V * (G / (G - 1)) * ((n - 1) / (n - p))
+  }
+  dimnames(V) <- list(cn, cn)
+  B <- fit$coef
+  dimnames(B) <- list(lev[-1L], colnames(X))
+
+  list(coef = B, vcov = V, levels = lev, terms = tt,
+       xlevels = stats::.getXlevels(tt, mf), contrasts = attr(X, "contrasts"),
+       kept = colnames(X), aliased = aliased, loglik = fit$loglik,
+       converged = fit$converged, iter = fit$iter, n = nrow(X),
+       n.excluded = nrow(risk) - nrow(dat) - length(omit))
+}
+
+# internal: Newton-Raphson for the baseline-category logit. X is the n x p design matrix, Y the n x K indicator matrix of the outcomes (reference first). Coefficients are stacked outcome-major. The score of outcome k is X'(Y_k - P_k) and the information block (k, m) is X' diag(P_k (1[k = m] - P_m)) X. Steps are halved when the log-likelihood does not increase. Separation shows as non-convergence (coefficients drifting to infinity), reported with a warning.
+.mn_fit <- function(X, Y, maxit = 100L, tol = 1e-10) {
+  K1 <- ncol(Y) - 1L
+  p <- ncol(X)
+  B <- matrix(0, K1, p)
+  ll <- function(B) sum(Y * log(pmax(.mn_probs(X, B), 1e-300)))
+  info <- function(P) {
+    I <- matrix(0, K1 * p, K1 * p)
+    for (k in seq_len(K1)) for (m in seq_len(K1)) {
+      w <- P[, k + 1L] * ((k == m) - P[, m + 1L])
+      I[(k - 1L) * p + seq_len(p), (m - 1L) * p + seq_len(p)] <- crossprod(X, w * X)
+    }
+    I
+  }
+  cur <- ll(B)
+  converged <- FALSE
+  for (it in seq_len(maxit)) {
+    P <- .mn_probs(X, B)
+    U <- as.vector(crossprod(X, Y[, -1L, drop = FALSE] - P[, -1L, drop = FALSE]))   # p x (K-1), stacked outcome-major
+    I <- info(P)
+    step <- tryCatch(solve(I, U), error = function(e) qr.solve(I + diag(1e-8, nrow(I)), U))
+    Bs <- matrix(step, K1, p, byrow = TRUE)
+    a <- 1
+    repeat {
+      new <- ll(B + a * Bs)
+      if (new >= cur - 1e-12 || a < 1e-6) break
+      a <- a / 2
+    }
+    B <- B + a * Bs
+    done <- max(abs(a * step)) < tol || abs(new - cur) < tol * (abs(cur) + tol)
+    cur <- new
+    if (done) { converged <- TRUE; break }
+  }
+  P <- .mn_probs(X, B)
+  V <- tryCatch(solve(info(P)), error = function(e) .ginv_sym(info(P)))
+  if (!converged || any(abs(B) > 20))
+    warning("The multinomial model did not converge or has very large coefficients: ",
+            "probably (quasi-)complete separation; estimates and standard errors are unreliable.",
+            call. = FALSE)
+  list(coef = B, vcov = V, probs = P, loglik = cur, converged = converged, iter = it)
+}
+
+# internal: Moore-Penrose generalised inverse of a symmetric matrix (eigendecomposition), for a singular information matrix.
+.ginv_sym <- function(A) {
+  e <- eigen((A + t(A)) / 2, symmetric = TRUE)
+  pos <- e$values > max(e$values) * 1e-10
+  e$vectors[, pos, drop = FALSE] %*% (t(e$vectors[, pos, drop = FALSE]) / e$values[pos])
+}
+
+# internal: probabilities of the multinomial logit -> n x K matrix (reference outcome first) from the design matrix and the (K-1) x p coefficient matrix.
+.mn_probs <- function(X, B) {
+  eta <- cbind(0, X %*% t(B))
+  eta <- eta - apply(eta, 1L, max)            # numerical stability
+  e <- exp(eta)
+  e / rowSums(e)
+}
+
+# internal: predicted probabilities of a multinomial fit for new covariate profiles -> n x K matrix with the outcome levels as columns.
+.mn_predict <- function(m, newdata) {
+  tt <- stats::delete.response(m$terms)
+  mf <- stats::model.frame(tt, newdata, xlev = m$xlevels, na.action = stats::na.pass)
+  X <- stats::model.matrix(tt, mf, contrasts.arg = m$contrasts)[, m$kept, drop = FALSE]
+  P <- .mn_probs(X, m$coef)
+  dimnames(P) <- list(rownames(newdata), m$levels)
+  P
 }

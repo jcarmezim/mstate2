@@ -25,6 +25,9 @@ An object of class "msm2pred" (a data frame): columns h, n, estimate and, when b
 \description{
 For a fixed current state \eqn{j} and target \eqn{\ell}, computes the n-step transition probabilities for several preceding states \eqn{h}, with their evolution intervals. This is the construction of the RPE curves: it assesses whether, and for how long, the state at the previous time affects the future trajectory.
 }
+\details{
+Evolution intervals are very conservative beyond the first step (coverage close to 100\% and widths several times larger than needed; see the section "Coverage of the evolution intervals" in \code{\link{ckequations}}). Pass a \code{\link{P2boot}} fit to get percentile bootstrap intervals with nominal coverage instead.
+}
 \examples{
 st <- c("A", "B", "C") # C is absorbing
 tens <- array(0, c(3, 3, 3), dimnames = list(st, st, st))

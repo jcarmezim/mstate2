@@ -7,7 +7,9 @@
 #'   \item a \code{\link{P1est}} fit with bootstrap replicates: the discrete-time first-order chain estimated from the same data and time grid (recommended; labelled \code{"1st order (discrete)"}). If it was built from the same \code{\link{P2boot}} fit as \code{x} (\code{P1est(x)}), both curves come from the same resamples and \code{\link{divergence}} also tests their paired difference;
 #'   \item an \code{mstate::probtrans} object of a first-order (continuous-time) fit, computed with \code{predt = 1} so that its curves start at the same time 1 as \code{n = 1}, with its components indexed by starting state in the order of \code{x$states} (see \code{\link{as_tmat}}); labelled \code{"1st order (mstate)"}. Only its structure is used, so \pkg{mstate} does not need to be installed.
 #' }
-#' The first-order curve gets a Wald interval from its standard errors; the second-order curves get the intervals of \code{\link{ckequations}} (evolution intervals for a \code{P2est} fit, percentile bootstrap intervals for a \code{P2boot} fit).
+#' Intervals. With a \code{P1est} baseline the first-order curve gets the percentile interval of its bootstrap replicates; with an \code{mstate::probtrans} baseline, which has standard errors but no replicates, a Wald interval. The second-order curves get the intervals of \code{\link{ckequations}}: percentile bootstrap intervals for a \code{P2boot} fit and evolution intervals for a \code{P2est} fit. Evolution intervals are much wider than needed (see \code{\link{ckequations}}), so comparing them with the first-order interval understates the divergence; the recommended combination is a \code{P2boot} fit \code{x} with \code{pt = P1est(x)}, in which all the intervals are percentile intervals of the \emph{same} resamples.
+#'
+#' Differences. In that recommended combination the difference between every second-order curve and the first-order one, \eqn{P_{hj\ell}(1, n) - P_{j\ell}(1, n)}, is also given with the percentile interval of the paired replicate differences (attribute \code{diff}), which accounts for the dependence between the two curves (they are estimated from the same subjects). This is the absolute difference with its 95\% confidence interval used to report the effect of conditioning on the previous state.
 #'
 #' @param x A "P2est" or "P2boot" object (second-order fit).
 #' @param pt The first-order baseline: a \code{\link{P1est}} fit with bootstrap replicates, or an \code{mstate::probtrans} object (see Details).
@@ -15,8 +17,8 @@
 #' @param j Current state shared by the compared paths.
 #' @param l Target state.
 #' @param nsteps Number of steps (default 9).
-#' @param conf.level Confidence level of the first-order interval. Default \code{x$conf.level}.
-#' @return An object of class "msm2pred" (as returned by \code{\link{compare2}}): one group per previous state \code{h} plus the first-order baseline group, so that \code{plot()} works directly. The attribute \code{baseline} names the baseline group, and \code{boot_curves} holds the replicate curves when the comparison is paired. See \code{\link{divergence}}.
+#' @param conf.level Confidence level of the first-order interval and of the differences. Default \code{x$conf.level}.
+#' @return An object of class "msm2pred" (as returned by \code{\link{compare2}}): one group per previous state \code{h} plus the first-order baseline group, so that \code{plot()} works directly. The attribute \code{baseline} names the baseline group, \code{boot_curves} holds the replicate curves when the comparison is paired, and \code{diff} (paired comparison only, otherwise \code{NULL}) is a data frame with columns \code{h, n, diff, lower, upper}: the difference between each second-order curve and the first-order one, with its percentile interval. See \code{\link{divergence}}.
 #' @seealso \code{\link{divergence}}, \code{\link{divergence_table}}, \code{\link{P1est}}, \code{\link{probtrans2}}
 #' @examples
 #' st <- c("A", "B", "C")   # C is absorbing
@@ -92,6 +94,14 @@ compare_order <- function(x, pt, h, j, l, nsteps = 9L, conf.level = NULL) {
                   upper = pmin(1, estimate + z * se)) |>
     dplyr::select(-"se")
 
+  # With a P1est baseline, its interval is the percentile interval of its bootstrap curves, the same kind of interval as the second-order curves of a P2boot fit (the Wald interval above is kept only for an mstate baseline, which has standard errors and no replicates).
+  if (!is.null(p1fit)) {
+    bb1 <- .boot_bands(NULL, NULL, ji, li, nsteps, conf.level,
+                       curves = .boot_curves_first(p1fit$boot, ji, li, nsteps))
+    baseline$lower <- bb1$lower
+    baseline$upper <- bb1$upper
+  }
+
   # One second-order curve per previous state h, with the intervals of ckequations().
   second <- purrr::map(h, \(hh)
     ckequations(x, hh, j, l, nsteps = nsteps, bounds = TRUE) |>
@@ -107,12 +117,26 @@ compare_order <- function(x, pt, h, j, l, nsteps = 9L, conf.level = NULL) {
                                 purrr::map_chr(h, lab)))
   }
 
+  # The effect of conditioning on h: the difference between every second-order curve and the first-order one, with the percentile interval of the paired replicate differences (only when both come from the same resamples).
+  diffs <- NULL
+  if (!is.null(curves)) {
+    diffs <- purrr::map(h, \(hh) {
+      g <- lab(hh)
+      dd <- .boot_diff(curves[[g]], curves[[base_lab]], conf.level)$diff
+      tibble::tibble(h = g, n = seq_len(nsteps),
+                     diff = second$estimate[second$h == g] - baseline$estimate,
+                     lower = dd$lower, upper = dd$upper)
+    }) |>
+      purrr::list_rbind() |>
+      as.data.frame()
+  }
+
   # Same class as compare2() (so print, summary and plot work unchanged), plus the name of the baseline group.
   structure(as.data.frame(dplyr::bind_rows(baseline, second)), class = c("msm2pred", "data.frame"),
             j = lab(j), l = lab(l), bounds = TRUE, estimator = x$estimator,
             conf.level = conf.level, baseline = base_lab,
             bands = if (inherits(x, "P2boot")) "bootstrap" else "evolution",
-            boot_curves = curves)
+            boot_curves = curves, diff = diffs)
 }
 
 #' Memory horizon: for how long second-order predictions diverge from first-order ones

@@ -13,6 +13,7 @@ P2reg(
   formula = ~1,
   family = stats::binomial("cloglog"),
   cluster = FALSE,
+  model = c("binary", "multinomial"),
   ...
 )
 }
@@ -52,11 +53,31 @@ cluster-robust ("sandwich") estimate clustered by subject id, via
 when a subject can contribute more than one at-risk instant to the same
 (h, j) risk set. Default FALSE (model-based standard errors).}
 
-\item{...}{Passed to \code{\link[stats]{glm}}.}
+\item{model}{\code{"binary"} (default): one binary model per destination, as
+described above (cause-specific hazards). \code{"multinomial"}: a single
+baseline-category (multinomial) logit for the next state, with staying in
+\eqn{j} as the reference category and one linear predictor per move,
+\deqn{P_{hj\ell}(Z) = \frac{\exp(\alpha_{hj\ell} + Z'\beta_{hj\ell})}{1 +
+\sum_{k \ne j} \exp(\alpha_{hjk} + Z'\beta_{hjk})},}
+so the predicted probabilities of all the moves and of staying are
+positive and always sum to one (Agresti, 2013, Ch. 8; Tutz and Schmid,
+2016, Ch. 8). \eqn{\exp(\beta)} is then a relative risk ratio: the
+multiplicative effect on the odds of moving to \eqn{\ell} rather than
+staying. If \code{l} is given, rows moving to other destinations are left
+out, so the model is conditional on not moving there. \code{family} is
+ignored. The fit is by Newton-Raphson on the exact likelihood (it agrees
+with \code{nnet::multinom}), and with \code{formula = ~1} it reproduces
+the RPE exactly. With \code{cluster = TRUE} the sandwich covariance is
+computed directly (same small-sample factor as
+\code{sandwich::vcovCL(type = "HC1")}).}
+
+\item{...}{Passed to \code{\link[stats]{glm}} (binary model only).}
 }
 \value{
 An object of class "P2reg": a list with \code{models} (one
-  \code{stats::glm} fit per destination state, named by state), \code{h},
+  \code{stats::glm} fit per destination state, named by state; \code{NULL}
+  for the multinomial model, stored in \code{multinom} instead),
+  \code{model}, \code{h},
   \code{j}, \code{states}, \code{formula}, \code{family}, \code{cluster},
   \code{n} (subjects at risk) and \code{n.risk} (at-risk instants).
 }
@@ -138,6 +159,8 @@ reg <- P2reg(d2, h = "A", j = "B", formula = ~age)
 summary(reg)
 }
 \references{
+Agresti, A. (2013). \emph{Categorical Data Analysis} (3rd ed.). Wiley.
+
 Allison, P. D. (1982). Discrete-time methods for the analysis of event
 histories. \emph{Sociological Methodology}, 13, 61-98.
 

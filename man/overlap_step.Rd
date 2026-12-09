@@ -16,7 +16,7 @@ A list: first overlapping step \code{n} and time \code{s = n + 1}; the leading s
 Scans the two curves of a \code{\link{compare2}} comparison forward from \eqn{n = 1} and returns the first step at which their intervals overlap: before it, the state at the previous time changes the prediction.
 }
 \details{
-Non-overlap of two intervals is the criterion of the methods paper. It is conservative: two estimates whose intervals overlap can still differ significantly (Schenker and Gentleman, 2001). When the two curves come from the same bootstrap replicates (\code{compare2()} on a \code{\link{P2boot}} fit, or \code{\link{compare_order}} with a \code{\link{P1est}} built from that fit), the paired difference is also tested directly with a percentile bootstrap interval (\code{diff_steps}).
+Non-overlap of two intervals is the criterion of the methods paper. It is conservative twice over: evolution intervals are already much wider than confidence intervals beyond the first step (see \code{\link{ckequations}}), and two estimates whose intervals overlap can still differ significantly (Schenker and Gentleman, 2001). When the two curves come from the same bootstrap replicates (\code{compare2()} on a \code{\link{P2boot}} fit, or \code{\link{compare_order}} with a \code{\link{P1est}} built from that fit), the paired difference is also tested directly with a percentile bootstrap interval (\code{diff_steps}).
 }
 \examples{
 st <- c("A", "B", "C") # C is absorbing

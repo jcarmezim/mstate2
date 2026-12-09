@@ -18,15 +18,20 @@ Se actualiza cada vez que se añade o modifica algo. Las simulaciones están en 
 ## Índice
 
 1. [Correspondencia entre el plan y el paquete](#1-correspondencia-entre-el-plan-y-el-paquete)
-2. [Notación y dos definiciones de «historia»](#2-notación-y-dos-definiciones-de-historia)
+2. [Notación y definición de «historia»](#2-notación-y-definición-de-historia)
 3. [Cambio 1: test log-rank del orden de Markov, estratificado por tiempo](#3-cambio-1-test-log-rank-del-orden-de-markov-estratificado-por-tiempo)
 4. [Cambio 2: estimador landmark Aalen–Johansen por historia (`LMAJ2`)](#4-cambio-2-estimador-landmark-aalenjohansen-por-historia-lmaj2)
-5. [Cambio 3: `prep2()` guarda todos los movimientos y el estado de entrada](#5-cambio-3-prep2-guarda-todos-los-movimientos-y-el-estado-de-entrada)
+5. [Cambio 3: `prep2()` guarda todos los movimientos](#5-cambio-3-prep2-guarda-todos-los-movimientos)
 6. [Cambio 4: `P2reg_all()` aplica `min.events` por destino](#6-cambio-4-p2reg_all-aplica-minevents-por-destino)
 7. [Cambio 5: test Wald relegado y contrastes no duplicados](#7-cambio-5-test-wald-relegado-y-contrastes-no-duplicados)
-8. [Pendientes y próximos pasos](#8-pendientes-y-próximos-pasos)
-9. [Historial de cambios](#9-historial-de-cambios)
-10. [Referencias](#10-referencias)
+8. [Cambio 6: `as_msdata()` y validación exacta frente a *mstate*; el problema de los empates](#8-cambio-6-as_msdata-y-validación-exacta-frente-a-mstate-el-problema-de-los-empates)
+9. [Cambio 7: comparación externa con `mstate::MarkovTest()`](#9-cambio-7-comparación-externa-con-mstatemarkovtest)
+10. [Cambio 8: `compare_order()` con bootstrap pareado y diferencias con IC](#10-cambio-8-compare_order-con-bootstrap-pareado-y-diferencias-con-ic)
+11. [Cambio 9: los intervalos de evolución, cuantificados](#11-cambio-9-los-intervalos-de-evolución-cuantificados)
+12. [Cambio 10: modelo multinomial en `P2reg()` y `P2reg_all()`](#12-cambio-10-modelo-multinomial-en-p2reg-y-p2reg_all)
+13. [Pendientes y próximos pasos](#13-pendientes-y-próximos-pasos)
+14. [Historial de cambios](#14-historial-de-cambios)
+15. [Referencias](#15-referencias)
 
 ---
 
@@ -35,20 +40,21 @@ Se actualiza cada vez que se añade o modifica algo. Las simulaciones están en 
 | Compromiso del plan | Sección del plan | Implementación en `mstate2` | Estado |
 |---|---|---|---|
 | Contrastar la propiedad de Markov **transición a transición** y cuantificar la evidencia en su contra | Obj. 2.1; §3.3.1 | `markov_test()`: test log-rank estratificado por tiempo (por defecto), razón de verosimilitudes (LRT) y Wald; p-valores ajustados por Holm | **Implementado** (cambios 1 y 5) |
-| Agrupar a los pacientes en *j* según el **estado previo desde el que entraron** en *j* (enfoque de Titman y Putter) | §3.3.1 | `markov_test(history = "entry")`, `LMAJ2(history = "entry")` | **Implementado** (cambios 1, 3 y 4) |
+| Agrupar a los pacientes en *j* según su **historia** (enfoque de Titman y Putter) | §3.3.1 | Historia = estado del día anterior, $X_{s-2}$, la del modelo de segundo orden (§2); `markov_test()`, `LMAJ2()` | **Implementado** (cambios 1–3) |
 | Calcular el **landmark Aalen–Johansen** de $P_{hjk}(t,u)$ por separado para cada estado previo *h* | §3.3.1 | `LMAJ2()` | **Implementado** (cambio 2) |
 | Ajustar modelos de segundo orden donde se rechace Markov | §3.3.2 | `P2est()`, `P2boot()`, `ckequations()` (ya existían) | Existente |
-| Comparar segundo y primer orden con **diferencias absolutas e IC del 95%** | §3.3.2 | `LMAJ2()$diff` (no paramétrico, bootstrap pareado); `compare_order()` y `divergence()` (modelo homogéneo) | **Implementado** (cambio 2); en `compare_order()` queda una mejora pendiente (§8) |
-| Funciones de preparación de datos, estimación y visualización **con las convenciones de *mstate*** | Obj. 3; §3.4.1 | `msprep2()`, `probtrans2()`, `as_tmat()`, `plot.*` | Existente |
+| Comparar segundo y primer orden con **diferencias absolutas e IC del 95%** | §3.3.2 | `LMAJ2()$diff` (no paramétrico, bootstrap pareado); `compare_order()` (atributo `diff`) y `divergence()` (modelo homogéneo) | **Implementado** (cambios 2 y 8) |
+| Funciones de preparación de datos, estimación y visualización **con las convenciones de *mstate*** | Obj. 3; §3.4.1 | `msprep2()`, `probtrans2()`, `as_tmat()`, `as_msdata()`, `plot.*` | Existente; `as_msdata()` nuevo (cambio 6) |
 | Validación 1: el estimador de segundo orden reproduce el de primer orden cuando se cumple Markov | §3.4.2 | Tests de `markov_test()` (no rechaza bajo primer orden) y de `LMAJ2()` (coincide con las proporciones empíricas y con Chapman–Kolmogorov) | **Implementado** |
+| Validación externa frente a *mstate* | §3.4.2 | `as_msdata()` + `mstate::probtrans()`/`LMAJ()`: coincidencia exacta con empates de Breslow; `mstate::MarkovTest()` frente a `markov_test()` | **Implementado** (cambios 6 y 7) |
 | Validación 2: reproducir Najera-Zuloaga *et al.* con DIVINE | §3.4.2 | `vignette("paper")` (ya existía) | Existente |
 | Validación 3: aplicación a STRIVE | §3.4.2 | — | Pendiente (requiere los datos) |
-| Covariables y cocientes de riesgo por transición | Obj. 2.2a; §3.2 | Primer orden: `survival::coxph` + *mstate*. Segundo orden: `P2reg()` y `P2reg_all()` | Existente; corregido en el cambio 4 |
-| Envío a CRAN, viñetas reproducibles | Obj. 3 | — | Pendiente (§8) |
+| Covariables y cocientes de riesgo por transición | Obj. 2.2a; §3.2 | Primer orden: `survival::coxph` + *mstate*. Segundo orden: `P2reg()` y `P2reg_all()` (binario cloglog o multinomial) | Existente; corregido en el cambio 4; multinomial en el cambio 10 |
+| Envío a CRAN, viñetas reproducibles | Obj. 3 | Fuentes de las viñetas actualizadas | Falta regenerarlas con DIVINE y `R CMD check --as-cran` (§13) |
 
 ---
 
-## 2. Notación y dos definiciones de «historia»
+## 2. Notación y definición de «historia»
 
 El paquete trabaja en **tiempo discreto**, con un panel con una fila por paciente y día (el formato de DIVINE). Se usa esta notación:
 
@@ -57,25 +63,19 @@ El paquete trabaja en **tiempo discreto**, con un panel con una fila por pacient
 - $\ell$ (o $k$) es el destino ($X_s=\ell$).
 - $\tilde N_{hj\ell}(s)$ y $\tilde Y_{hj}(s-1)$ son los procesos de conteo de `prep2()`.
 
-El modelo de segundo orden del artículo metodológico condiciona en el **estado del día anterior**:
+**Decisión (9 de diciembre de 2026):** la historia es, en todo el paquete, **el estado del día anterior**, que es la definición del modelo de segundo orden del artículo metodológico (Besalú y Gómez Melis, 2024; Najera-Zuloaga *et al.*, 2025):
 
 $$P_{hj\ell} = P(X_s=\ell \mid X_{s-1}=j,\ X_{s-2}=h).$$
 
-En cambio, el plan (§1.3 y §3.3.1) define la historia como **el estado desde el que se entró en *j***, es decir, el estado distinto anterior a la estancia actual («individuals currently in state *j* are partitioned according to the previous state *h* from which they entered *j*»). Las dos definiciones **no son equivalentes**:
+Con ella, los tests (`markov_test()`), los estimadores no paramétricos (`LMAJ2()`) y el modelo (`P2est()`, `ckequations()`, `P2reg()`) contrastan y estiman **la misma** dependencia, de modo que sus resultados son directamente comparables.
 
-| | `history = "lag"` ($h = X_{s-2}$) | `history = "entry"` (estado de entrada) |
-|---|---|---|
-| Paciente que pasó de NIV a MV hace 5 días | $h$ = MV (ya llevaba un día en MV) | $h$ = NIV |
-| Qué distingue | «recién llegado hoy desde *h*» frente a «ya estaba en *j*»: mezcla el **origen** con la **duración** | el **camino** por el que se llegó a *j*, sea cual sea la duración |
-| Modelo asociado | segundo orden del artículo (`P2est`) | grupos de historia de Titman y Putter (2022), que es lo que propone el plan |
-
-En un modelo progresivo como el de STRIVE (Admisión → NIV/HFNC → MV/ECMO → …), la pregunta clínica del plan («¿importa si llegó a MV desde NIV o directamente desde la admisión?») corresponde a `history = "entry"`. La definición `"lag"` se mantiene porque es la del modelo de segundo orden del artículo, pero **conviene declarar explícitamente cuál se usa en cada análisis de la tesis**.
+Hay que tenerlo presente al interpretar: un paciente que lleva varios días en $j$ tiene $h=j$, y uno que acaba de llegar tiene $h$ igual al estado de procedencia. La historia distingue, por tanto, «recién llegado desde $h$» frente a «ya estaba en $j$». En una versión anterior de esta rama se ofreció también la definición alternativa «estado desde el que se entró en $j$» (`history = "entry"`); se retiró por esta decisión.
 
 ---
 
 ## 3. Cambio 1: test log-rank del orden de Markov, estratificado por tiempo
 
-**Funciones:** `markov_test(object, method = "logrank", by = c("transition", "state"), history = c("lag", "entry"))`.
+**Funciones:** `markov_test(object, min.h = 2, method = c("logrank", "lrt", "wald"), by = c("transition", "state"), p.adjust = "holm")`.
 **Archivos:** `R/markov_test.R`, `tests/testthat/test-markov-test.R`, `desarrollo/simulaciones/sim_markov_test.R`.
 
 ### 3.1 Motivación
@@ -93,7 +93,7 @@ El plan (§3.3.1) propone el enfoque de **Titman y Putter (2022)**: comparar, en
 
 ### 3.2 Método
 
-Se fija un estado actual $j$ y una definición de historia $g$ (`"lag"` o `"entry"`). En cada tiempo $s$ se forma la tabla de contingencia historia × destino de los pacientes en riesgo en $j$ en $s-1$:
+Se fija un estado actual $j$; la historia $g$ de cada paciente es su estado en $s-2$ (§2). En cada tiempo $s$ se forma la tabla de contingencia historia × destino de los pacientes en riesgo en $j$ en $s-1$:
 
 - $n_{g\ell}(s)$: pacientes con historia $g$ que pasan de $j$ a $\ell$ en $s$;
 - $Y_g(s)=\sum_\ell n_{g\ell}(s)$: pacientes en riesgo con historia $g$;
@@ -162,7 +162,7 @@ El error Monte Carlo de una proporción cercana a 0,05 con 300 réplicas es $\ap
 
 ### 3.7 Recomendación de uso
 
-- **Por defecto, y para la tesis**, usar `markov_test(d)` (log-rank) con `history = "entry"` cuando la pregunta sea la del plan, es decir, el camino por el que se llegó al estado.
+- **Por defecto, y para la tesis**, usar `markov_test(d)` (log-rank), que acepta directamente el objeto de `prep2()`.
 - Usar `method = "lrt"` como análisis de sensibilidad, o cuando haya razones para suponer homogeneidad temporal, o cuando las historias no se solapen en el tiempo.
 - Informar siempre de los p-valores ajustados por Holm (`p.adj`), porque se contrastan muchas transiciones a la vez (Holm, 1979).
 
@@ -170,7 +170,7 @@ El error Monte Carlo de una proporción cercana a 0,05 con 300 réplicas es $\ap
 
 ## 4. Cambio 2: estimador landmark Aalen–Johansen por historia (`LMAJ2`)
 
-**Funciones:** `LMAJ2(object, j, t, nsteps, history, baseline = c("LMAJ", "Markov AJ"), B)`, `plot.LMAJ2()`.
+**Funciones:** `LMAJ2(object, j, t, nsteps = 9, h = NULL, baseline = c("LMAJ", "Markov AJ"), B = 200, conf.level = 0.95, min.n = 5, seed = NULL)`, `plot.LMAJ2(x, state)`.
 **Archivos:** `R/lmaj2.R`, `tests/testthat/test-lmaj2.R`, `desarrollo/simulaciones/sim_lmaj2.R`.
 
 ### 4.1 Motivación
@@ -185,7 +185,7 @@ Las predicciones a $n$ pasos del paquete (`ckequations()`) dependen de un **mode
 
 ### 4.2 Método
 
-Se fija el tiempo *landmark* $t$ y el estado $j$. Sea $\mathcal L_h$ el conjunto de pacientes con $X_t=j$ e historia $h$ (`"lag"`: $X_{t-1}=h$; `"entry"`: entraron en $j$ desde $h$). Para cada grupo se calcula el **estimador de Aalen–Johansen en tiempo discreto**:
+Se fija el tiempo *landmark* $t$ y el estado $j$. Sea $\mathcal L_h$ el conjunto de pacientes con $X_t=j$ y $X_{t-1}=h$. Para cada grupo se calcula el **estimador de Aalen–Johansen en tiempo discreto**:
 
 $$\hat P(t,t+n)=\prod_{v=t+1}^{t+n}\hat T(v),\qquad \hat T_{ab}(v)=\frac{\#\{i\in\mathcal G:\ X_{i,v-1}=a,\ X_{i,v}=b\}}{\#\{i\in\mathcal G:\ X_{i,v-1}=a,\ X_{i,v}\ \text{observado}\}},$$
 
@@ -205,7 +205,8 @@ Los intervalos de confianza se obtienen con un **bootstrap por paciente**: se re
 
 - **Validez sin Markov.** Aalen–Johansen aplicado a la población completa estima consistentemente las probabilidades de ocupación de estados aunque el proceso no sea de Markov, siempre que la censura sea independiente (Datta y Satten, 2001). Restringido a los pacientes en $j$ en $t$, estima las probabilidades de transición $P(X_u=k\mid X_t=j)$ sin suponer Markov: es el estimador *landmark* (Putter y Spitoni, 2018). Restringirlo además a una historia $h$ da la versión de segundo orden que pide el plan, que es también la que comparan Titman y Putter (2022).
 - **Por qué dos referencias de primer orden.** La diferencia $h$ − `"LMAJ"` aísla el efecto de la historia entre los pacientes que están en $j$ en $t$. La diferencia $h$ − `"Markov AJ"` es la que vería quien ajustara un modelo de Markov de primer orden con *mstate*: incluye además cualquier otra violación de Markov, como la dependencia de la duración. Para la tesis, la primera responde a «¿importa la historia?» y la segunda a «¿cuánto se equivoca el modelo de primer orden habitual?».
-- **Relación con el modelo de segundo orden.** Si el modelo homogéneo de segundo orden es correcto, las curvas de `LMAJ2(history = "lag")` deben coincidir con las de `ckequations()`. Compararlas es un diagnóstico del modelo.
+- **Relación con el modelo de segundo orden.** Si el modelo homogéneo de segundo orden es correcto, las curvas de `LMAJ2()` deben coincidir con las de `ckequations()`. Compararlas es un diagnóstico del modelo.
+- **Coincidencia exacta con *mstate*.** Con la codificación de `as_msdata()`, `mstate::probtrans()` y la construcción de `mstate::LMAJ()` dan exactamente los grupos `"Markov AJ"` y `"LMAJ"`, siempre que los empates se traten con Breslow (cambio 6).
 
 ### 4.4 Validación
 
@@ -230,17 +231,18 @@ Los estimadores son insesgados. La cobertura es nominal a corto plazo y algo baj
 
 ---
 
-## 5. Cambio 3: `prep2()` guarda todos los movimientos y el estado de entrada
+## 5. Cambio 3: `prep2()` guarda todos los movimientos
 
-**Archivo:** `R/prep2.R`. Nuevo componente `moves`, con una fila por paciente y movimiento de un paso y las columnas `id, h, j, l, s, d, entered_from` más las covariables. `h` vale `NA` en el primer movimiento.
+**Archivo:** `R/prep2.R`. Nuevo componente `moves`, con una fila por paciente y movimiento de un paso y las columnas `id, h, j, l, s, d` más las covariables:
 
-- `entered_from` es el estado desde el que se entró en la estancia actual en $j$ (el estado distinto anterior). Vale `NA` si el seguimiento empezó en esa estancia. Se calcula numerando las rachas de estados iguales: es el estado de la fila anterior al inicio de la racha.
-- `triples` es ahora `moves` sin los primeros movimientos. Los conteos $\tilde N$ e $\tilde Y$ no cambian.
-- `P2est()` guarda los conteos por tiempo (`N`), que necesita el test log-rank.
+- `h` es el estado en $s-2$ y vale `NA` en el primer movimiento de cada paciente (no tiene historia completa);
+- `d` es el tiempo que el paciente lleva en $j$ hasta $s-1$.
 
-**Por qué:** es la información mínima para definir la historia de entrada (§2) y para que `LMAJ2()` aplique Aalen–Johansen con censura.
+`triples` es ahora `moves` sin los primeros movimientos, y `pairs` se calcula a partir de `moves`. Los conteos $\tilde N$ e $\tilde Y$ no cambian. `P2est()` guarda además los conteos por tiempo (`N`), que necesita el test log-rank. Los nombres `id, time, state, h, j, l, s, d` están reservados y no pueden usarse como covariables.
 
-**Validación:** test *«moves keep every one-step move, with the entry state of the sojourn»*, con un panel construido a mano.
+**Por qué:** `LMAJ2()` necesita todos los movimientos, incluidos los primeros, para aplicar Aalen–Johansen con censura; `as_msdata()` los necesita para reconstruir las estancias.
+
+**Validación:** test *«moves keep every one-step move, first moves included»*, con un panel construido a mano.
 
 ---
 
@@ -271,30 +273,183 @@ Las reglas de eventos por variable se aplican **a cada modelo**, porque cada des
 
 ---
 
-## 8. Pendientes y próximos pasos
+## 8. Cambio 6: `as_msdata()` y validación exacta frente a *mstate*; el problema de los empates
 
-Ordenados por prioridad para la tesis:
+**Función:** `as_msdata(object, tmat = NULL)`. **Archivos:** `R/convert.R`, `tests/testthat/test-lmaj2.R`, `desarrollo/simulaciones/sim_ties.R`.
 
-1. **Viñetas.** Añadir el test log-rank, `history = "entry"` y `LMAJ2()` a `vignettes/mstate2.Rmd.orig` y a `reference.Rmd.orig`, y regenerarlas (están precompiladas). Este contenedor no tiene *knitr* ni *mstate*.
-2. **Comparar con `mstate::MarkovTest()`** (la implementación de Titman y Putter en tiempo continuo) sobre los mismos datos, cuando *mstate* esté disponible. Es una validación externa del cambio 1.
-3. **`compare_order()`**: la referencia de primer orden usa intervalos de Wald, y las curvas de segundo orden usan intervalos percentiles o de evolución. Conviene unificar en el bootstrap pareado y añadir la diferencia con su IC, como en `LMAJ2()$diff`.
-4. **Intervalos de evolución** (`ckequations(P2est)`): en la revisión cubrían ≈100% y eran ~3,5 veces más anchos que los bootstrap (0,46 frente a 0,13). `overlap_step()` con ellos subestima cuánto tiempo importa la historia. Hay que recomendar `P2boot()` en la documentación y valorar cambiar el valor por defecto de `compare2()`.
-5. **`P2reg()` multinomial.** Los modelos binarios por destino no garantizan que las probabilidades sumen ≤ 1. Un logit multinomial (o cloglog por razón de continuación) lo resolvería (Tutz y Schmid, 2016).
-6. **`LMAJ2()` con varios *landmarks* y con covariables** (Hoff *et al.*, 2019).
-7. Subir la versión a `0.1.0.9000` y preparar el envío a CRAN (`R CMD check --as-cran` con *mstate* instalado).
-8. **Aplicación a STRIVE** (Obj. 2): 11 transiciones, `history = "entry"`.
+### 8.1 Motivación
+
+El plan (Obj. 3) pide funciones compatibles con *mstate* (de Wreede, Fiocco y Putter, 2011). Además, para validar `LMAJ2()` hacía falta comprobarlo frente a la implementación de referencia del estimador *landmark* (`mstate::LMAJ()`, de los propios autores del método).
+
+### 8.2 Método
+
+`as_msdata()` convierte el panel diario en un objeto `msdata` (una fila por paciente, estancia y transición posible, con `Tstart, Tstop, status`):
+
+- el estado del día $t$ ocupa el intervalo $[t, t+1)$;
+- cada racha de días consecutivos en el mismo estado es una estancia, que termina el día del estado siguiente (`status = 1` en la transición realizada y 0 en las demás);
+- si no se observa ningún estado posterior (censura), la estancia termina en el último día observado más 0,5: la salida ocurre después del último día visto y antes del siguiente, que no se observó;
+- `tmat` por defecto es `as_tmat(object)`; si se da otro, se comprueba que todos los movimientos observados estén permitidos.
+
+Con esta codificación, los saltos del estimador de Nelson–Aalen se producen en los tiempos enteros, con los mismos pacientes en riesgo que en el modelo discreto. Por tanto, el estimador de Aalen–Johansen en tiempo continuo se reduce al producto de matrices empíricas de un paso que calcula `LMAJ2()`.
+
+### 8.3 Validación exacta
+
+Test *«as_msdata() + mstate reproduce the Markov and landmark AJ of LMAJ2 exactly (Breslow ties)»*, con 1500 pacientes y censura geométrica:
+
+- `mstate::probtrans()` sobre un modelo de Cox nulo estratificado por transición, con `ties = "breslow"`, reproduce el grupo `"Markov AJ"` con diferencias menores que $10^{-10}$;
+- la construcción de `mstate::LMAJ()` (`xsect()` + `cutLMms()` + Cox nulo + `msfit()` + `probtrans()`) con `ties = "breslow"` reproduce el grupo `"LMAJ"` con la misma precisión.
+
+### 8.4 Hallazgo: los empates de Efron sesgan *mstate* con datos diarios
+
+`survival::coxph()` usa por defecto la corrección de Efron para los empates, y **`mstate::LMAJ()` la fija internamente** (no admite otra). Con datos diarios casi todas las transiciones están empatadas. La corrección de Efron reparte cada grupo de $d$ eventos empatados como si ocurrieran secuencialmente, con conjuntos de riesgo decrecientes, y produce incrementos del riesgo acumulado **mayores** que el estimador de Nelson–Aalen, que es el que corresponde a eventos simultáneos en tiempo discreto (Breslow, 1974; Therneau y Grambsch, 2000, §3.3). El resultado es un sesgo sistemático hacia probabilidades de transición más altas.
+
+Simulación reproducible (`desarrollo/simulaciones/sim_ties.R`; 2000 pacientes sin censura; $P(X_{3+n}=C\mid X_3=B)$):
+
+| | n=1 | n=2 | n=3 | n=4 |
+|---|---|---|---|---|
+| Proporción empírica | 0,303 | 0,477 | 0,584 | 0,676 |
+| `LMAJ2()`, grupo `"LMAJ"` | 0,303 | 0,477 | 0,584 | 0,676 |
+| *mstate*, *landmark* con Breslow | 0,303 | 0,477 | 0,584 | 0,676 |
+| *mstate*, *landmark* con Efron (= `mstate::LMAJ()`) | **0,360** | **0,541** | **0,646** | **0,735** |
+| `LMAJ2()`, grupo `"Markov AJ"` | 0,303 | 0,471 | 0,591 | 0,669 |
+| `mstate::probtrans()` con Breslow | 0,303 | 0,471 | 0,591 | 0,669 |
+| `mstate::probtrans()` con Efron | **0,360** | **0,534** | **0,654** | **0,727** |
+
+Con Efron, la probabilidad se sobreestima en unos 6 puntos porcentuales en cada horizonte.
+
+**Recomendación para la tesis (DIVINE y STRIVE):** en cualquier análisis de primer orden con *mstate* sobre datos diarios, ajustar los modelos de Cox con `ties = "breslow"`, y no usar `mstate::LMAJ()` tal cual; usar `LMAJ2()` o reproducir su construcción con Breslow (como en el test). Este punto merece mencionarse en el artículo de software, porque afecta a cualquier usuario de *mstate* con datos en días.
 
 ---
 
-## 9. Historial de cambios
+## 9. Cambio 7: comparación externa con `mstate::MarkovTest()`
+
+**Archivo:** `desarrollo/simulaciones/sim_vs_MarkovTest.R`.
+
+### 9.1 Diseño
+
+`mstate::MarkovTest()` implementa los tests de Titman y Putter (2022) en tiempo continuo: en cada tiempo *landmark* de una malla agrupa a los pacientes según el estado ocupado en ese momento, compara transiciones observadas y esperadas con estadísticos de tipo log-rank y obtiene la distribución nula con un *wild bootstrap*. Se aplica a los mismos datos convertidos con `as_msdata()` y se compara con `markov_test()` (log-rank y LRT) para la transición B → C:
+
+- 200 réplicas por escenario, 300 pacientes, horizonte de 15 días, los escenarios 1–3 del §3.6 y uno de segundo orden con efecto mayor;
+- `MarkovTest()` con la malla de *landmarks* $\{1{,}5, 2{,}5, \dots, 13{,}5\}$ y $B = 200$; se usa su estadístico combinado (`p_ch_stat_wb`).
+
+### 9.2 Resultados
+
+Proporción de réplicas con $p < 0{,}05$:
+
+| Escenario | `markov_test()` log-rank | `markov_test()` LRT | `mstate::MarkovTest()` |
+|---|---|---|---|
+| 1. Primer orden homogéneo (nivel) | 0,045 | 0,050 | 0,040 |
+| 2. Primer orden **no homogéneo** (nivel) | **0,030** | **0,160** | 0,000 |
+| 3. Segundo orden, efecto moderado (potencia) | 0,440 | 0,550* | 0,065 |
+| 4. Segundo orden, efecto grande (potencia) | 1,000 | 1,000* | 0,350 |
+
+\* La potencia del LRT solo es comparable cuando la cadena es homogénea, como en estos dos escenarios; en el escenario 2 el LRT no mantiene el nivel.
+
+El error Monte Carlo de una proporción cercana a 0,05 con 200 réplicas es $\approx0{,}015$.
+
+### 9.3 Lectura
+
+- **Nivel.** Los tres tests mantienen el nivel con una cadena homogénea. Con una cadena de primer orden **no homogénea**, el LRT rechaza el 16% de las veces (tres veces el nivel nominal), como en el §3.6. El log-rank (0,030) y `MarkovTest()` (0,000) no lo hacen; `MarkovTest()` es muy conservador en ese escenario.
+- **Potencia.** Frente a una alternativa de segundo orden, el log-rank discreto es mucho más potente que `MarkovTest()` (0,44 frente a 0,065 con efecto moderado; 1,00 frente a 0,35 con efecto grande).
+- **Por qué la diferencia de potencia.** Los dos tests no contrastan exactamente la misma alternativa. `MarkovTest()` agrupa a los pacientes por el estado que ocupaban en cada tiempo *landmark* y busca **cualquier** dependencia del pasado. `markov_test()` agrupa por el estado del día anterior, que es justo la alternativa de segundo orden simulada. En estos escenarios el efecto se concentra en el primer día tras llegar a B, y la agrupación por *landmark* lo diluye entre pacientes que llegaron en momentos distintos. Además, `MarkovTest()` trabaja en tiempo continuo, mientras que aquí casi todos los tiempos están empatados. Por eso esta comparación **no demuestra que `MarkovTest()` sea peor en general**: muestra que, cuando la pregunta es la del modelo de segundo orden y los datos son diarios, el test específico es mucho más eficiente sin perder el control del error de tipo I.
+- **Consecuencia para la tesis.** El log-rank estratificado por tiempo es la traducción discreta adecuada de la idea de Titman y Putter (2022) para la pregunta del plan. `MarkovTest()` puede informarse como análisis complementario y más general (otras formas de no-Markovianidad), pero cabe esperar que rechace menos.
+
+---
+
+## 10. Cambio 8: `compare_order()` con bootstrap pareado y diferencias con IC
+
+**Archivos:** `R/compare_order.R`, `tests/testthat/test-compare-order.R`.
+
+Antes, la curva de primer orden de `compare_order()` llevaba intervalos de Wald (errores estándar bootstrap y aproximación normal) y las de segundo orden, intervalos percentiles o de evolución: dos construcciones distintas en el mismo gráfico. Ahora, cuando `x` es un ajuste `P2boot` y `pt = P1est(x)`:
+
+- la curva de primer orden usa también **intervalos percentiles** de los mismos remuestreos de pacientes;
+- el atributo `diff` contiene, para cada historia y paso, la **diferencia pareada** $\hat P_{hj\ell}(1,n) - \hat P^{(1)}_{j\ell}(1,n)$ con su intervalo percentil (`h, n, diff, lower, upper`).
+
+**Por qué:** es lo que pide el plan en §3.3.2 («*absolute differences and 95% confidence intervals*»), ahora también para el modelo homogéneo. Como las dos curvas se calculan sobre los mismos remuestreos, la diferencia tiene en cuenta su correlación; comparar si dos intervalos se solapan es más conservador (Schenker y Gentleman, 2001).
+
+**Validación:** test *«compare_order uses percentile intervals for a P1est baseline and gives paired differences»*: las bandas coinciden con los cuantiles de las curvas de los remuestreos y la diferencia, con la de las estimaciones puntuales.
+
+---
+
+## 11. Cambio 9: los intervalos de evolución, cuantificados
+
+**Archivos:** documentación de `ckequations()`, `compare2()` y `overlap_step()`; viñetas; `desarrollo/simulaciones/sim_evolution.R`.
+
+Los intervalos de evolución del artículo propagan las matrices de límites inferiores y superiores de un paso con Chapman–Kolmogorov. Equivalen a suponer que **todas** las probabilidades están a la vez en su extremo, de modo que no son intervalos de confianza de la probabilidad a $n$ pasos. Simulación (3 estados, 150 pacientes, 200 réplicas; verdad obtenida con Chapman–Kolmogorov sobre el tensor verdadero; $P(X_{n+1}=C\mid X_1=B, X_0=A)$):
+
+| | n=1 | n=2 | n=3 | n=4 | n=5 | n=6 | n=7 | n=8 |
+|---|---|---|---|---|---|---|---|---|
+| Cobertura, evolución | 0,955 | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 |
+| Cobertura, bootstrap (`P2boot`) | 0,945 | 0,955 | 0,945 | 0,940 | 0,945 | 0,945 | 0,940 | 0,940 |
+| Anchura, evolución | 0,122 | 0,238 | 0,341 | 0,447 | 0,554 | 0,652 | 0,683 | 0,668 |
+| Anchura, bootstrap | 0,119 | 0,116 | 0,124 | 0,130 | 0,134 | 0,136 | 0,136 | 0,134 |
+
+**Lectura:** a un paso, los dos intervalos son equivalentes. A partir de dos pasos, los de evolución cubren siempre y son entre 2 y 5 veces más anchos; los bootstrap mantienen la cobertura nominal. En consecuencia, `overlap_step()` con intervalos de evolución **subestima cuánto tiempo importa la historia**.
+
+**Cambio:** la documentación de las tres funciones y las dos viñetas lo explican con estas cifras y recomiendan pasar un ajuste `P2boot` para inferencia. No se ha cambiado el valor por defecto de `compare2()` para no alterar la reproducción del artículo (`vignette("paper")`).
+
+---
+
+## 12. Cambio 10: modelo multinomial en `P2reg()` y `P2reg_all()`
+
+**Argumento:** `model = c("binary", "multinomial")` en `P2reg()` y `P2reg_all()`. **Archivos:** `R/P2reg.R`, `tests/testthat/test-P2reg.R`.
+
+### 12.1 Motivación
+
+Los modelos binarios por destino (cloglog) se ajustan por separado, y nada garantiza que las probabilidades predichas de los movimientos sumen como máximo 1. `predict.P2reg_all()` las reescalaba con un aviso, pero es un parche.
+
+### 12.2 Método
+
+Para cada historia $(h,j)$, el estado siguiente entre «permanecer en $j$» (categoría de referencia) y los movimientos modelados sigue un **logit multinomial de categoría de referencia**:
+
+$$P_{hj\ell}(Z)=\frac{\exp(\alpha_{hj\ell}+\beta_{hj\ell}^\top Z)}{1+\sum_{k\neq j}\exp(\alpha_{hjk}+\beta_{hjk}^\top Z)},\qquad \ell\neq j.$$
+
+- $e^{\beta}$ es un **cociente de riesgos relativos** (RRR): multiplica la *odds* de pasar a $\ell$ en lugar de permanecer. `summary()` lo etiqueta `RRR`.
+- **Ajuste:** Newton–Raphson sobre la log-verosimilitud exacta. El *score* del movimiento $k$ es $X^\top(y_k-p_k)$ y el bloque $(k,m)$ de la información es $X^\top\operatorname{diag}\{p_k(\mathbb 1[k=m]-p_m)\}X$ (Agresti, 2013, §8.1). Incluye reducción del paso si la verosimilitud no aumenta. Las columnas no estimables en el conjunto de riesgo se eliminan y se informan, como hace `glm()`. La separación (cuasi)completa se detecta por falta de convergencia o coeficientes enormes y se avisa.
+- **Errores estándar robustos** (`cluster = TRUE`): sándwich por paciente $V\big(\sum_i U_iU_i^\top\big)V$, con $U_i$ la suma de los *scores* del paciente, $V$ la inversa de la información y el factor de muestra pequeña de `sandwich::vcovCL(type = "HC1")`, $\frac{G}{G-1}\frac{n-1}{n-p}$ (Zeileis, Köll y Graham, 2020).
+- **Destinos poco frecuentes.** Si se da `l`, las filas que van a otros destinos se excluyen: el modelo es condicional a no ir allí. En `P2reg_all()`, los destinos con menos de `min.events` movimientos conservan su probabilidad RPE $r$, y los movimientos modelados se multiplican por $1-\sum r$. Así la fila siempre suma 1 y no hace falta reescalar.
+
+### 12.3 Justificación
+
+El logit multinomial es el modelo estándar para una respuesta categórica con más de dos valores (Agresti, 2013) y, en tiempo discreto, modela conjuntamente los riesgos competitivos (Tutz y Schmid, 2016, cap. 8). Los modelos cloglog binarios siguen siendo la opción por defecto, porque sus coeficientes se interpretan como cocientes de riesgos (Prentice y Gloeckler, 1978), que es lo que pide el Obj. 2.2a. El multinomial es preferible para **predecir**: garantiza un tensor de probabilidades válido.
+
+### 12.4 Validación
+
+- Con `formula = ~1`, `P2reg(model = "multinomial")` y `P2reg_all(model = "multinomial")` reproducen el RPE de `P2est()` con un error menor que $10^{-10}$, también cuando hay destinos mantenidos en el RPE.
+- Coeficientes y errores estándar idénticos a los de `nnet::multinom()` (Venables y Ripley, 2002), con tolerancia $10^{-4}$, limitada por la convergencia de `nnet`. El ajuste propio converge en unas 5 iteraciones.
+- Con dos categorías, el multinomial es una regresión logística: los errores estándar robustos coinciden con `sandwich::vcovCL(glm(...), cluster = id, type = "HC1")` hasta $10^{-7}$.
+- Las predicciones con covariables suman 1 en todas las filas sin necesidad de reescalar.
+
+---
+
+## 13. Pendientes y próximos pasos
+
+Ordenados por prioridad para la tesis:
+
+1. **Regenerar las viñetas con DIVINE.** Las fuentes (`vignettes/mstate2.Rmd.orig` y `reference.Rmd.orig`) ya incluyen el test log-rank, `LMAJ2()`, el multinomial y `as_msdata()` con la comparación con *mstate*. Los bloques nuevos se han comprobado con una cohorte simulada con los mismos estados, pero los datos de DIVINE no están en este contenedor. Ejecutar `MSTATE2_DIVINE_DATA=/ruta/MSM_Data.RData Rscript vignettes/precompile.R` y revisar la frase marcada con un comentario en la sección del test (sus conclusiones se escribieron para el LRT).
+2. **`R CMD check --as-cran`** con *mstate*, *nnet* y *sandwich* instalados, y envío a CRAN.
+3. **`LMAJ2()` con varios *landmarks* y con covariables** (Hoff *et al.*, 2019).
+4. **Aplicación a STRIVE** (Obj. 2): 11 transiciones; usar `markov_test()` (log-rank), `LMAJ2()` y, para el primer orden con *mstate*, empates de Breslow (§8.4).
+5. Valorar si `compare2()` debe usar intervalos bootstrap por defecto (§11). Ahora no se cambia para no alterar la reproducción del artículo.
+
+---
+
+## 14. Historial de cambios
 
 | Fecha | Cambio | Archivos principales |
 |---|---|---|
-| 2026-12-09 | Test log-rank estratificado por tiempo (por defecto), `history = "entry"`, sin contrastes duplicados | `R/markov_test.R` |
+| 2026-12-09 | Test log-rank estratificado por tiempo (por defecto), sin contrastes duplicados | `R/markov_test.R` |
 | 2026-12-09 | `LMAJ2()` y `plot.LMAJ2()` | `R/lmaj2.R` |
-| 2026-12-09 | `prep2()$moves`, `entered_from`; `P2est()$N` | `R/prep2.R`, `R/P2est.R` |
+| 2026-12-09 | `prep2()$moves`; `P2est()$N` | `R/prep2.R`, `R/P2est.R` |
 | 2026-12-09 | `P2reg_all()`: `min.events` por destino | `R/P2reg.R` |
 | 2026-12-09 | Tests (430 superados) y simulaciones de validación | `tests/testthat/`, `desarrollo/simulaciones/` |
+| 2026-12-09 | Historia = estado del día anterior en todo el paquete; se retira `history = "entry"` | `R/markov_test.R`, `R/lmaj2.R`, `R/prep2.R` |
+| 2026-12-09 | `as_msdata()`; validación exacta frente a `mstate::probtrans()`/`LMAJ()`; hallazgo de los empates de Efron | `R/convert.R`, `desarrollo/simulaciones/sim_ties.R` |
+| 2026-12-09 | Comparación con `mstate::MarkovTest()` | `desarrollo/simulaciones/sim_vs_MarkovTest.R` |
+| 2026-12-09 | `compare_order()`: percentiles en la referencia y diferencia pareada con IC | `R/compare_order.R` |
+| 2026-12-09 | Documentación cuantificada de los intervalos de evolución | `R/ckequations.R`, `R/compare2.R`, `desarrollo/simulaciones/sim_evolution.R` |
+| 2026-12-09 | `model = "multinomial"` en `P2reg()` y `P2reg_all()` | `R/P2reg.R` |
+| 2026-12-09 | Versión 0.1.0.9000; viñetas, NEWS y pkgdown actualizados | `DESCRIPTION`, `vignettes/`, `NEWS.md`, `_pkgdown.yml` |
 
 **Cómo reproducir las simulaciones** (desde la raíz del paquete; `R_REPS` controla el número de réplicas):
 
@@ -306,15 +461,29 @@ Rscript desarrollo/simulaciones/sim_markov_test.R
 Rscript desarrollo/simulaciones/sim_lmaj2.R
 ```
 
+```bash
+Rscript desarrollo/simulaciones/sim_ties.R
+```
+
+```bash
+Rscript desarrollo/simulaciones/sim_evolution.R
+```
+
+```bash
+Rscript desarrollo/simulaciones/sim_vs_MarkovTest.R
+```
+
 ---
 
-## 10. Referencias
+## 15. Referencias
 
 - Aalen, O. O. y Johansen, S. (1978). An empirical transition matrix for non-homogeneous Markov chains based on censored observations. *Scandinavian Journal of Statistics*, 5(3), 141–150.
+- Agresti, A. (2013). *Categorical Data Analysis* (3.ª ed.). Wiley.
 - Albert, A. y Anderson, J. A. (1984). On the existence of maximum likelihood estimates in logistic regression models. *Biometrika*, 71(1), 1–10.
 - Andersen, P. K., Borgan, Ø., Gill, R. D. y Keiding, N. (1993). *Statistical Models Based on Counting Processes*. Springer.
 - Anderson, T. W. y Goodman, L. A. (1957). Statistical inference about Markov chains. *Annals of Mathematical Statistics*, 28(1), 89–110.
 - Besalú, M. y Gómez Melis, G. (2024). Second order Markov multistate models. *SORT*, 48(2), 209–234. doi:10.57645/20.8080.02.19
+- Breslow, N. (1974). Covariance analysis of censored survival data. *Biometrics*, 30(1), 89–99.
 - Cochran, W. G. (1954). The combination of estimates from different experiments. *Biometrics*, 10(1), 101–129.
 - Datta, S. y Satten, G. A. (2001). Validity of the Aalen–Johansen estimators of stage occupation probabilities and Nelson–Aalen estimators of integrated transition hazards for non-Markov models. *Statistics & Probability Letters*, 55(4), 403–411.
 - Davison, A. C. y Hinkley, D. V. (1997). *Bootstrap Methods and their Application*. Cambridge University Press.
@@ -329,7 +498,12 @@ Rscript desarrollo/simulaciones/sim_lmaj2.R
 - Najera-Zuloaga, J., Besalú, M. y Gómez Melis, G. (2025). Second-order Markov multistate models: nonparametric estimation and inference. Manuscrito enviado.
 - Peduzzi, P., Concato, J., Kemper, E., Holford, T. R. y Feinstein, A. R. (1996). A simulation study of the number of events per variable in logistic regression analysis. *Journal of Clinical Epidemiology*, 49(12), 1373–1379.
 - Putter, H. y Spitoni, C. (2018). Non-parametric estimation of transition probabilities in non-Markov multi-state models: the landmark Aalen–Johansen estimator. *Statistical Methods in Medical Research*, 27(7), 2081–2092. doi:10.1177/0962280216674497
+- Prentice, R. L. y Gloeckler, L. A. (1978). Regression analysis of grouped survival data with application to breast cancer data. *Biometrics*, 34(1), 57–67.
 - Rodríguez-Girondo, M. y de Uña-Álvarez, J. (2012). A nonparametric test for Markovianity in the illness-death model. *Statistics in Medicine*, 31(30), 4416–4427.
+- Schenker, N. y Gentleman, J. F. (2001). On judging the significance of differences by examining the overlap between confidence intervals. *The American Statistician*, 55(3), 182–186.
+- Therneau, T. M. y Grambsch, P. M. (2000). *Modeling Survival Data: Extending the Cox Model*. Springer.
 - Titman, A. C. y Putter, H. (2022). General tests of the Markov property in multi-state models. *Biostatistics*, 23(2), 380–396. doi:10.1093/biostatistics/kxaa030
 - Tutz, G. y Schmid, M. (2016). *Modeling Discrete Time-to-Event Data*. Springer.
+- Venables, W. N. y Ripley, B. D. (2002). *Modern Applied Statistics with S* (4.ª ed.). Springer.
 - Vittinghoff, E. y McCulloch, C. E. (2007). Relaxing the rule of ten events per variable in logistic and Cox regression. *American Journal of Epidemiology*, 165(6), 710–718.
+- Zeileis, A., Köll, S. y Graham, N. (2020). Various versatile variances: an object-oriented implementation of clustered covariances in R. *Journal of Statistical Software*, 95(1), 1–36.

@@ -65,7 +65,8 @@ reference:
 - title: First versus second order
   desc: >
     The first-order model from the same data, predictions in mstate's
-    format, and how long the second-order predictions diverge from it.
+    format, how long the second-order predictions diverge from it, and
+    conversion of the data to mstate's msdata format.
   contents:
   - P1est
   - probtrans2
@@ -74,6 +75,7 @@ reference:
   - divergence
   - divergence_table
   - as_tmat
+  - as_msdata
 
 - title: Simulation
   contents:

@@ -17,6 +17,11 @@ A transition matrix as returned by \code{mstate::transMat()}.
 \description{
 Builds the transition matrix of every move \eqn{j \to \ell} (\eqn{\ell \neq j}) observed in the data, including each subject's first move, in the format of \code{mstate::transMat()}: integers numbering the transitions row by row, \code{NA} elsewhere, dimnames \code{from}/\code{to}. A first-order \pkg{mstate} analysis built on it (\code{msprep()}, \code{msfit()}, \code{probtrans()}) uses the same state space, in the same order, as the second-order fit, which \code{\link{compare_order}} requires. The \pkg{mstate} package is not needed.
 }
+\section{Ties}{
+
+Daily data are full of tied transition times. The equality with \code{\link{LMAJ2}} holds when the Cox models are fitted with \code{ties = "breslow"}, whose cumulative hazard is then the discrete Nelson-Aalen estimator. Efron's correction, the default of \code{survival::coxph()} and the method hard-coded in \code{mstate::LMAJ()}, treats tied events as if they happened one after the other in shrinking risk sets, gives larger hazard increments and biases the transition probabilities upwards (in a simulation with 2000 subjects, 0.36 instead of 0.30 one day ahead and 0.73 instead of 0.67 four days ahead; Breslow, 1974; Therneau and Grambsch, 2000). Use \code{ties = "breslow"} for first-order \pkg{mstate} analyses of daily data.
+}
+
 \examples{
 st <- c("A", "B", "C")   # C is absorbing
 tens <- array(0, c(3, 3, 3), dimnames = list(st, st, st))

@@ -1,7 +1,7 @@
 Package: mstate2
 Type: Package
 Title: Second-Order Markov Multistate Models
-Version: 0.1.0
+Version: 0.1.0.9000
 Authors@R: c(
     person("Josu", "Najera-Zuloaga", role = "aut",
            email = "josu.najera@ehu.eus",
@@ -28,7 +28,7 @@ Encoding: UTF-8
 Depends: R (>= 4.1.0)
 Imports: dplyr (>= 1.1.0), tidyr, purrr (>= 1.0.0), tibble, survival, stats,
     graphics, grDevices, utils
-Suggests: testthat (>= 3.0.0), knitr, rmarkdown, mstate, sandwich, splines
+Suggests: testthat (>= 3.0.0), knitr, rmarkdown, mstate, nnet, sandwich, splines
 Config/testthat/edition: 3
 VignetteBuilder: knitr
 URL: https://jcarmezim.github.io/mstate2/, https://github.com/jcarmezim/mstate2

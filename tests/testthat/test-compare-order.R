@@ -143,3 +143,23 @@ test_that("paired bootstrap difference with shared replicates", {
   dv2 <- divergence(compare_order(bt, P1est(d, B = 50, seed = 2), h = c("A", "B"), j = "B", l = "C", nsteps = 5))
   expect_true(all(is.na(dv2$diff_steps)))
 })
+
+test_that("compare_order uses percentile intervals for a P1est baseline and gives paired differences", {
+  d <- prep2(toy_panel(1500, seed = 8), states = c("A", "B", "C"))
+  bt <- P2boot(d, B = 80, seed = 2)
+  p1 <- P1est(bt)
+  co <- compare_order(bt, p1, h = c("A", "B"), j = "B", l = "C", nsteps = 4)
+  base <- co[co$h == attr(co, "baseline"), ]
+  cv <- .boot_curves_first(bt$boot1, 2L, 3L, 4L)
+  expect_equal(base$lower, apply(cv, 1, stats::quantile, probs = 0.025, names = FALSE))
+  expect_equal(base$upper, apply(cv, 1, stats::quantile, probs = 0.975, names = FALSE))
+  df <- attr(co, "diff")
+  expect_equal(nrow(df), 8L)
+  expect_equal(df$diff[df$h == "A"], co$estimate[co$h == "A"] - base$estimate)
+  expect_true(all(df$lower <= df$diff + 1e-12 | df$upper >= df$diff - 1e-12))
+  ## A -> B -> C is 0.4 against a pooled ~0.55: clearly below the first-order prediction at n = 1
+  expect_true(df$upper[df$h == "A" & df$n == 1] < 0)
+  ## without pairing there is no difference table
+  p1i <- P1est(d, B = 30, seed = 3)
+  expect_null(attr(compare_order(bt, p1i, h = "A", j = "B", l = "C", nsteps = 3), "diff"))
+})

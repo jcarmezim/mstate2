@@ -39,5 +39,5 @@ utils::globalVariables(c(
   ".first", ".k", ".n", "prev", "kept_state", ".abs", ".next", ".len", ".i",
   "total", "Tstart", "Tstop", "status", ".seen", "end", ".nxt", ".has",
   ".run", ".pos", "d", "K", "Yh", "Yj", "Nh", "pbar", "p.value", "w", "pooled", "statistic", "hs", "separated_steps", "max_abs_diff", ".y", "n.moves", "dest", "modelled", "L", "df", "estimate", "key",
-  "n.dest", "n.l", "kept", "group"
+  "n.dest", "n.l", "kept", "group", "nxt", "Tstart", "Tstop", "to", "trans", "time"
 ))

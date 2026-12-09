@@ -4,6 +4,19 @@
 #'
 #' Step \eqn{n} is the probability of being in \eqn{\ell} at time \eqn{s = n + 1}; \eqn{n = 1} is the one-step probability \eqn{P_{hj\ell}}. The evolution intervals are obtained by propagating the tensors of lower and upper confidence limits in the same way.
 #'
+#' @section Coverage of the evolution intervals:
+#' Propagating the tensors of lower and upper one-step limits does not give a
+#' confidence interval for the n-step probability: all one-step limits are put
+#' at their extremes at once, so the band is valid at \eqn{n = 1} only and
+#' becomes increasingly conservative afterwards. In a simulation (3 states,
+#' 150 subjects, 200 replicates; \code{desarrollo/simulaciones/sim_evolution.R}
+#' in the source repository) the evolution intervals had 95.5\% coverage at
+#' \eqn{n = 1} and 100\% at every \eqn{n \ge 2}, with widths growing from
+#' 0.12 to 0.67 by \eqn{n = 8}; percentile bootstrap intervals from a
+#' \code{\link{P2boot}} fit kept 94-95.5\% coverage at every step with widths
+#' of 0.12-0.14, about five times narrower at \eqn{n = 8}. For inference on
+#' n-step probabilities, use a \code{P2boot} fit.
+#'
 #' @param x A "P2est" object or an \eqn{M \times M \times M} tensor in P[j, l, h] layout.
 #' @param h,j Starting states: h at time 0, j at time 1 (label or index).
 #' @param l Target state(s). If NULL (default), the full distribution over all states is returned for each step.

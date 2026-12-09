@@ -19,10 +19,10 @@ compare_order(x, pt, h, j, l, nsteps = 9L, conf.level = NULL)
 
 \item{nsteps}{Number of steps (default 9).}
 
-\item{conf.level}{Confidence level of the first-order interval. Default \code{x$conf.level}.}
+\item{conf.level}{Confidence level of the first-order interval and of the differences. Default \code{x$conf.level}.}
 }
 \value{
-An object of class "msm2pred" (as returned by \code{\link{compare2}}): one group per previous state \code{h} plus the first-order baseline group, so that \code{plot()} works directly. The attribute \code{baseline} names the baseline group, and \code{boot_curves} holds the replicate curves when the comparison is paired. See \code{\link{divergence}}.
+An object of class "msm2pred" (as returned by \code{\link{compare2}}): one group per previous state \code{h} plus the first-order baseline group, so that \code{plot()} works directly. The attribute \code{baseline} names the baseline group, \code{boot_curves} holds the replicate curves when the comparison is paired, and \code{diff} (paired comparison only, otherwise \code{NULL}) is a data frame with columns \code{h, n, diff, lower, upper}: the difference between each second-order curve and the first-order one, with its percentile interval. See \code{\link{divergence}}.
 }
 \description{
 Quantifies how much the second-order prediction \eqn{P_{hj\ell}(1, n)}, which depends on the state at the previous time \eqn{h}, diverges from a first-order prediction \eqn{P(X_{n+1} = \ell \mid X_1 = j)}, which ignores it. A second-order model needs \eqn{M} transition matrices instead of one; this comparison shows, transition by transition, how much and for how long knowing \eqn{h} changes the forecast.
@@ -33,7 +33,9 @@ The first-order baseline \code{pt} can be:
   \item a \code{\link{P1est}} fit with bootstrap replicates: the discrete-time first-order chain estimated from the same data and time grid (recommended; labelled \code{"1st order (discrete)"}). If it was built from the same \code{\link{P2boot}} fit as \code{x} (\code{P1est(x)}), both curves come from the same resamples and \code{\link{divergence}} also tests their paired difference;
   \item an \code{mstate::probtrans} object of a first-order (continuous-time) fit, computed with \code{predt = 1} so that its curves start at the same time 1 as \code{n = 1}, with its components indexed by starting state in the order of \code{x$states} (see \code{\link{as_tmat}}); labelled \code{"1st order (mstate)"}. Only its structure is used, so \pkg{mstate} does not need to be installed.
 }
-The first-order curve gets a Wald interval from its standard errors; the second-order curves get the intervals of \code{\link{ckequations}} (evolution intervals for a \code{P2est} fit, percentile bootstrap intervals for a \code{P2boot} fit).
+Intervals. With a \code{P1est} baseline the first-order curve gets the percentile interval of its bootstrap replicates; with an \code{mstate::probtrans} baseline, which has standard errors but no replicates, a Wald interval. The second-order curves get the intervals of \code{\link{ckequations}}: percentile bootstrap intervals for a \code{P2boot} fit and evolution intervals for a \code{P2est} fit. Evolution intervals are much wider than needed (see \code{\link{ckequations}}), so comparing them with the first-order interval understates the divergence; the recommended combination is a \code{P2boot} fit \code{x} with \code{pt = P1est(x)}, in which all the intervals are percentile intervals of the \emph{same} resamples.
+
+Differences. In that recommended combination the difference between every second-order curve and the first-order one, \eqn{P_{hj\ell}(1, n) - P_{j\ell}(1, n)}, is also given with the percentile interval of the paired replicate differences (attribute \code{diff}), which accounts for the dependence between the two curves (they are estimated from the same subjects). This is the absolute difference with its 95\% confidence interval used to report the effect of conditioning on the previous state.
 }
 \examples{
 st <- c("A", "B", "C")   # C is absorbing
