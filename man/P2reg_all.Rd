@@ -42,9 +42,11 @@ cluster-robust ("sandwich") estimate clustered by subject id, via
 when a subject can contribute more than one at-risk instant to the same
 (h, j) risk set. Default FALSE (model-based standard errors).}
 
-\item{min.events}{Minimum number of observed moves from a history for its
-destination models to be fitted; histories below it keep the
-nonparametric RPE row (as in \code{\link{P2est}}). Default 5.}
+\item{min.events}{Minimum number of observed moves from a history to a
+destination for that destination model to be fitted. Destinations below it
+keep their non-parametric RPE probability (as in \code{\link{P2est}}),
+and a history with no destination above it keeps its whole RPE row.
+Default 5.}
 
 \item{...}{Passed to \code{\link[stats]{glm}}.}
 }
@@ -52,8 +54,9 @@ nonparametric RPE row (as in \code{\link{P2est}}). Default 5.}
 An object of class "P2reg_all": a list with \code{fits} (one
   \code{P2reg} per fitted history, named \code{"h|j"}), \code{rpe} (the
   \code{P2est} fit used for the rows that are not modelled), \code{pairs}
-  (data frame of histories, whether each was modelled, and which terms were
-  not estimable in it or why it was not modelled), \code{formula},
+  (data frame of histories, whether each was modelled, which terms were
+  not estimable in it or why it was not modelled, and \code{kept_rpe}, the
+  destinations with fewer than \code{min.events} moves kept at the RPE), \code{formula},
   \code{family}, \code{states}, \code{absorbing}.
 }
 \description{
@@ -79,9 +82,11 @@ Each move is modelled as in \code{\link{P2reg}} and staying in \eqn{j} is
 obtained as one minus the moves, so every row of the predicted tensor is a
 probability distribution and the tensor can be propagated by
 \code{\link{ckequations}}, which gives covariate-adjusted predictions with
-the same machinery as \code{\link{P2est}}. Histories with fewer than
-\code{min.events} moves keep the non-parametric estimate: a regression
-there would rest on too few events (the usual guidance asks for roughly 5 to
+the same machinery as \code{\link{P2est}}. Destinations with fewer than
+\code{min.events} moves from a history keep the non-parametric estimate: a
+regression there would rest on too few events and may not even have a finite
+maximum likelihood estimate (complete separation; Albert and Anderson,
+1984) (the usual guidance asks for roughly 5 to
 10 events per parameter; Vittinghoff and McCulloch, 2007). If the predicted
 moves add up to more than one (possible because the per-destination models
 are fitted separately), they are rescaled with a warning; a multinomial
@@ -107,6 +112,10 @@ P70 <- predict(all_fit, newdata = data.frame(age = 70))   # tensor for a 70-year
 ckequations(P70, h = "A", j = "B", l = "C", nsteps = 4)
 }
 \references{
+Albert, A. and Anderson, J. A. (1984). On the existence of maximum
+likelihood estimates in logistic regression models. \emph{Biometrika},
+71(1), 1-10.
+
 Vittinghoff, E. and McCulloch, C. E. (2007). Relaxing the rule of ten events
 per variable in logistic and Cox regression. \emph{American Journal of
 Epidemiology}, 165(6), 710-718.

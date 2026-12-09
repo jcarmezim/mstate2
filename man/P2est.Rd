@@ -16,7 +16,7 @@ P2est(object, conf.level = 0.95, ci = c("wald", "logit"), clip = TRUE)
 \item{clip}{For ci = "wald", clip the interval to [0, 1] (default TRUE).}
 }
 \value{
-An object of class "P2est": the \code{estimate} tibble (one row per observed transition \eqn{h \to j \to \ell}, with columns \code{h, j, l, p, se, lower, upper, n.trans, at.risk}), the point/CI/se tensors \code{P}, \code{P.lower}, \code{P.upper}, \code{P.se} (layout \code{P[j, l, h]}), and metadata.
+An object of class "P2est": the \code{estimate} tibble (one row per observed transition \eqn{h \to j \to \ell}, with columns \code{h, j, l, p, se, lower, upper, n.trans, at.risk}), the point/CI/se tensors \code{P}, \code{P.lower}, \code{P.upper}, \code{P.se} (layout \code{P[j, l, h]}), the time-resolved counts \code{N} of \code{\link{prep2}} (used by \code{\link{markov_test}}), and metadata.
 }
 \description{
 Estimates \eqn{P_{hj\ell} = P(X_s = \ell \mid X_{s-1} = j, X_{s-2} = h)} from an \code{\link{prep2}} object with the relative probability estimator (RPE) of the methods paper (Najera-Zuloaga, Besalu and Gomez Melis, 2025), with its standard error and confidence interval. The RPE (Eq. 9) pools all transitions and all subject-instants at risk of each pair \eqn{(h, j)}: \deqn{\tilde P_{hj\ell} = \sum_s \tilde N_{hj\ell}(s) / \sum_s \tilde Y_{hj}(s-1).} Its estimated asymptotic variance (Theorems 4-5, Eqs. 13-14) gives the standard error \deqn{se = \sqrt{\tilde P_{hj\ell}(1 - \tilde P_{hj\ell}) / \sum_s \tilde Y_{hj}(s-1)},} and the Wald interval \eqn{\tilde P_{hj\ell} \pm z_{1-\alpha/2}\, se} is that of Corollary 2.

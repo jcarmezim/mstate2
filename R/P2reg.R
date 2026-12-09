@@ -384,29 +384,38 @@ plot.P2reg <- function(x, conf.level = 0.95, terms = NULL, col = "#1E2761",
 #' fixed, which is only an approximation.
 #'
 #' @inheritParams P2reg
-#' @param min.events Minimum number of observed moves from a history for its
-#'   destination models to be fitted; histories below it keep the
-#'   nonparametric RPE row (as in \code{\link{P2est}}). Default 5.
+#' @param min.events Minimum number of observed moves from a history to a
+#'   destination for that destination model to be fitted. Destinations below it
+#'   keep their non-parametric RPE probability (as in \code{\link{P2est}}),
+#'   and a history with no destination above it keeps its whole RPE row.
+#'   Default 5.
 #' @return An object of class "P2reg_all": a list with \code{fits} (one
 #'   \code{P2reg} per fitted history, named \code{"h|j"}), \code{rpe} (the
 #'   \code{P2est} fit used for the rows that are not modelled), \code{pairs}
-#'   (data frame of histories, whether each was modelled, and which terms were
-#'   not estimable in it or why it was not modelled), \code{formula},
+#'   (data frame of histories, whether each was modelled, which terms were
+#'   not estimable in it or why it was not modelled, and \code{kept_rpe}, the
+#'   destinations with fewer than \code{min.events} moves kept at the RPE), \code{formula},
 #'   \code{family}, \code{states}, \code{absorbing}.
 #' @section Why this construction:
 #' Each move is modelled as in \code{\link{P2reg}} and staying in \eqn{j} is
 #' obtained as one minus the moves, so every row of the predicted tensor is a
 #' probability distribution and the tensor can be propagated by
 #' \code{\link{ckequations}}, which gives covariate-adjusted predictions with
-#' the same machinery as \code{\link{P2est}}. Histories with fewer than
-#' \code{min.events} moves keep the non-parametric estimate: a regression
-#' there would rest on too few events (the usual guidance asks for roughly 5 to
+#' the same machinery as \code{\link{P2est}}. Destinations with fewer than
+#' \code{min.events} moves from a history keep the non-parametric estimate: a
+#' regression there would rest on too few events and may not even have a finite
+#' maximum likelihood estimate (complete separation; Albert and Anderson,
+#' 1984) (the usual guidance asks for roughly 5 to
 #' 10 events per parameter; Vittinghoff and McCulloch, 2007). If the predicted
 #' moves add up to more than one (possible because the per-destination models
 #' are fitted separately), they are rescaled with a warning; a multinomial
 #' model would avoid this and is a natural extension.
 #'
 #' @references
+#' Albert, A. and Anderson, J. A. (1984). On the existence of maximum
+#' likelihood estimates in logistic regression models. \emph{Biometrika},
+#' 71(1), 1-10.
+#'
 #' Vittinghoff, E. and McCulloch, C. E. (2007). Relaxing the rule of ten events
 #' per variable in logistic and Cox regression. \emph{American Journal of
 #' Epidemiology}, 165(6), 710-718.
@@ -438,16 +447,18 @@ P2reg_all <- function(object, formula = ~1, family = stats::binomial("cloglog"),
     dplyr::distinct(h = as.character(h), j = as.character(j)) |>
     dplyr::filter(!j %in% object$absorbing)
 
-  # Moves out of j observed in each history.
+  # Moves out of j observed in each history, destination by destination. A destination model is fitted only if that destination has at least min.events moves: with fewer events the binary model is unstable or not estimable at all (separation; Albert and Anderson, 1984), and its row keeps the RPE of that destination.
   moves <- object$triples |>
     dplyr::filter(as.character(l) != as.character(j)) |>
-    dplyr::summarise(n.moves = dplyr::n(), dest = list(sort(unique(as.character(l)))),
-                     .by = c("h", "j")) |>
-    dplyr::mutate(h = as.character(h), j = as.character(j))
+    dplyr::count(h = as.character(h), j = as.character(j), l = as.character(l), name = "n.l") |>
+    dplyr::summarise(n.moves = sum(n.l),
+                     dest = list(sort(l[n.l >= min.events])),
+                     kept = list(sort(l[n.l < min.events])),
+                     .by = c("h", "j"))
   histories <- histories |>
     dplyr::left_join(moves, by = c("h", "j")) |>
     dplyr::mutate(n.moves = dplyr::coalesce(n.moves, 0L),
-                  modelled = n.moves >= min.events)
+                  modelled = lengths(dest) > 0)
 
   # P2reg() for every history with enough moves; terms that cannot be estimated in a history (glm() returns NA, typically a covariate constant in its risk set) are recorded.
   # A history where the model cannot be fitted at all (a categorical covariate with a single level in its risk set) keeps the RPE, and the reason is recorded.
@@ -469,7 +480,8 @@ P2reg_all <- function(object, formula = ~1, family = stats::binomial("cloglog"),
                   modelled = modelled & !key %in% failed,
                   aliased = dplyr::coalesce(aliased[key], ""),
                   aliased = dplyr::if_else(key %in% failed, "a categorical covariate with a single level (kept at the RPE)", aliased)) |>
-    dplyr::select("h", "j", "modelled", "aliased") |>
+    dplyr::mutate(kept_rpe = purrr::map_chr(kept, \(k) if (is.null(k)) "" else paste(k, collapse = ", "))) |>
+    dplyr::select("h", "j", "modelled", "aliased", "kept_rpe") |>
     as.data.frame()
 
   structure(list(fits = fits, rpe = rpe, pairs = pairs, formula = formula,
@@ -491,6 +503,10 @@ print.P2reg_all <- function(x, ...) {
   kept <- x$pairs[!x$pairs$modelled & nzchar(x$pairs$aliased), , drop = FALSE]
   if (nrow(kept))
     cat(sprintf("  not modelled: %s\n", paste0("(", kept$h, ", ", kept$j, ") ", kept$aliased, collapse = "; ")))
+  few <- x$pairs[x$pairs$modelled & nzchar(x$pairs$kept_rpe %||% ""), , drop = FALSE]
+  if (nrow(few))
+    cat(sprintf("  destinations kept at the RPE (< min.events moves): %s\n",
+                paste0("(", few$h, ", ", few$j, ") -> ", few$kept_rpe, collapse = "; ")))
   invisible(x)
 }
 
@@ -534,15 +550,17 @@ predict.P2reg_all <- function(object, newdata, ...) {
         warning = function(w) if (grepl("rank-deficient", conditionMessage(w)))
           invokeRestart("muffleWarning"))
       pr <- stats::setNames(as.numeric(pm[1L, ]), colnames(pm))   # keeps names with one move
-      tot <- sum(pr)
+      row <- object$rpe$P[fit$j, , fit$h]                # destinations not modelled keep their RPE
+      row[names(pr)] <- pr
+      out_j <- setdiff(names(row), fit$j)
+      tot <- sum(row[out_j])
       if (tot > 1) {
-        pr <- pr / tot
+        row[out_j] <- row[out_j] / tot
         tot <- 1
         rescaled <<- TRUE
       }
-      P[fit$j, , fit$h] <- 0
-      P[fit$j, names(pr), fit$h] <- pr
-      P[fit$j, fit$j, fit$h] <- 1 - tot
+      row[fit$j] <- 1 - tot
+      P[fit$j, , fit$h] <- row
     }
     for (a in object$absorbing) P[a, a, ] <- 1
     P

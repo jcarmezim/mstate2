@@ -16,12 +16,12 @@
 #'
 #' @param data A data frame in long/panel format (one row per subject and time point), e.g. the panel of \code{\link{msprep2}} or the output of \code{\link{simulate2}}, or an \code{"msm2prep"} object from \code{\link{msprep2}} (its panel is used, with its states and absorbing states unless \code{states} or \code{absorbing} are given).
 #' @param id,time,state Column names for subject id, discrete time, and state.
-#' @param covariates Optional names of baseline (time-fixed) covariate columns to carry into \code{triples}, for \code{\link{P2reg}}. For an \code{"msm2prep"} object the default is its covariates (the columns of its panel other than \code{id}, \code{time} and \code{state}). A covariate that varies within a subject gives a warning and is carried row by row. The names \code{id, time, state, h, j, l, s, d} are reserved.
+#' @param covariates Optional names of baseline (time-fixed) covariate columns to carry into \code{triples}, for \code{\link{P2reg}}. For an \code{"msm2prep"} object the default is its covariates (the columns of its panel other than \code{id}, \code{time} and \code{state}). A covariate that varies within a subject gives a warning and is carried row by row. The names \code{id, time, state, h, j, l, s, d, entered_from} are reserved.
 #' @param states Optional state space / ordering. Defaults to sorted observed states.
 #' @param absorbing Optional absorbing states; inferred if NULL.
 #' @param drop.na If TRUE, drop rows with NA in id/time/state (with a warning) instead of erroring. Default FALSE.
 #' @param check.consecutive If TRUE (default), warn when any subject's times are not consecutive integers.
-#' @return An object of class "msm2data": a list with the tibbles \code{N} (the counts \eqn{\tilde N_{hj\ell}(s)}, columns \code{h, j, l, s, N}), \code{Y} (the at-risk counts \eqn{\tilde Y_{hj}(s-1)}, columns \code{h, j, s, Y}), \code{triples} (one row per subject per observed triple, columns \code{id, h, j, l, s, d} and the \code{covariates}; used by \code{\link{P2boot}} to resample subjects and by \code{\link{P2reg}}) and \code{pairs} (every observed one-step move, including each subject's first move, columns \code{from, to, N}; used by \code{\link{as_tmat}}), where \code{h, j, l} are factors with levels \code{states}; and \code{states}, \code{absorbing}, \code{covariates}, \code{n} (subjects), \code{ntriples} and \code{time.range}. In \code{triples}, \code{s} is the time of the destination state and \code{d} the number of consecutive time units already spent in the current state \code{j} up to \eqn{s-1} (counted from the start of follow-up), the time scale of a semi-Markov baseline in \code{\link{P2reg}}.
+#' @return An object of class "msm2data": a list with the tibbles \code{N} (the counts \eqn{\tilde N_{hj\ell}(s)}, columns \code{h, j, l, s, N}), \code{Y} (the at-risk counts \eqn{\tilde Y_{hj}(s-1)}, columns \code{h, j, s, Y}), \code{triples} (one row per subject per observed triple, columns \code{id, h, j, l, s, d} and the \code{covariates}; used by \code{\link{P2boot}} to resample subjects and by \code{\link{P2reg}}), \code{pairs} (every observed one-step move, including each subject's first move, columns \code{from, to, N}; used by \code{\link{as_tmat}}) and \code{moves} (one row per subject per observed one-step move, columns \code{id, h, j, l, s, d, entered_from} and the \code{covariates}, with \code{h = NA} for a subject's first move; used by \code{\link{markov_test}} and \code{\link{LMAJ2}}), where \code{h, j, l} are factors with levels \code{states}; and \code{states}, \code{absorbing}, \code{covariates}, \code{n} (subjects), \code{ntriples} and \code{time.range}. In \code{triples}, \code{s} is the time of the destination state and \code{d} the number of consecutive time units already spent in the current state \code{j} up to \eqn{s-1} (counted from the start of follow-up), the time scale of a semi-Markov baseline in \code{\link{P2reg}}. In \code{moves}, \code{entered_from} is the state from which the subject entered the current sojourn in \code{j} (the previous \emph{distinct} state), \code{NA} when follow-up started in that sojourn: unlike \code{h} (the state one time unit earlier, equal to \code{j} after the first day in \code{j}) it records how \code{j} was reached.
 #' @section Why these counts:
 #' The likelihood of a second-order Markov chain depends on the data only through the transition counts \eqn{\tilde N_{hj\ell}} and the at-risk counts \eqn{\tilde Y_{hj}} (Anderson and Goodman, 1957), so they are computed once and every other function reuses them.
 #' @references
@@ -67,7 +67,7 @@ prep2 <- function(data, id = "id", time = "time", state = "state", covariates = 
     stop("Column(s) not found in `data`: ",
          paste(missing_cols, collapse = ", "), call. = FALSE)
   # The covariates are carried into the triples next to these columns, so they cannot share their names.
-  reserved <- intersect(covariates, c("id", "time", "state", "h", "j", "l", "s", "d"))
+  reserved <- intersect(covariates, c("id", "time", "state", "h", "j", "l", "s", "d", "entered_from"))
   if (length(reserved))
     stop("Covariate name(s) reserved by prep2(): ", paste(reserved, collapse = ", "), "; rename them.", call. = FALSE)
 
@@ -109,24 +109,29 @@ prep2 <- function(data, id = "id", time = "time", state = "state", covariates = 
   }
 
   # Time already spent in the current state (semi-Markov duration): number the rows within each run of consecutive equal states (1, 2, 3, ...); for the row of time s, the position of the previous row in its run is the number of time units spent in j up to s - 1. A subject whose follow-up starts in j is counted from that first observation.
+  # State from which the current run was entered (the previous *distinct* state): the state of the row just before the run starts, NA for the run in which follow-up starts. For the row of time s it is taken from the row of time s - 1, i.e. it describes how the subject reached the current state j.
   panel <- panel |>
-    dplyr::mutate(.run = cumsum(state != dplyr::lag(state, default = dplyr::first(state))), .by = "id") |>
-    dplyr::mutate(.pos = dplyr::row_number(), .by = c("id", ".run")) |>
-    dplyr::mutate(d = dplyr::lag(.pos), .by = "id") |>
-    dplyr::select(-".run", -".pos")
+    dplyr::mutate(.prev = dplyr::lag(state),
+                  .run = cumsum(state != dplyr::lag(state, default = dplyr::first(state))), .by = "id") |>
+    dplyr::mutate(.pos = dplyr::row_number(), .entry = dplyr::first(.prev), .by = c("id", ".run")) |>
+    dplyr::mutate(d = dplyr::lag(.pos), entered_from = dplyr::lag(.entry), .by = "id") |>
+    dplyr::select(-".run", -".pos", -".prev", -".entry")
 
-  # Every observed one-step move (X_{s-1}, X_s), including each subject's first move, which has no previous state and never appears in a triple: the first-order transition structure of the data, used by as_tmat().
-  pairs <- panel |>
-    dplyr::mutate(from = dplyr::lag(state), .by = "id") |>
-    dplyr::filter(!is.na(from)) |>
-    dplyr::count(from, to = state, name = "N")
-
-  # Second-order triples. For every observation X_s = l of a subject, the states two rows and one row earlier are h = X_{s-2} and j = X_{s-1}. The first two observations of each subject have no such history (lag() gives NA) and are dropped.
-  trip <- panel |>
+  # Every observed one-step move X_{s-1} = j -> X_s = l, one row per subject and time, including each subject's first move (which has no previous state, h = NA). h = X_{s-2} is the history of the second-order model; entered_from is the state from which the sojourn in j was entered, the history used by markov_test(history = "entry") and LMAJ2(history = "entry").
+  moves <- panel |>
     dplyr::mutate(h = dplyr::lag(state, 2L),
                   j = dplyr::lag(state, 1L), .by = "id") |>
-    dplyr::filter(!is.na(h), !is.na(j)) |>
-    dplyr::select("id", "h", "j", l = "state", s = "time", "d", dplyr::all_of(covariates))
+    dplyr::filter(!is.na(j)) |>
+    dplyr::select("id", "h", "j", l = "state", s = "time", "d", "entered_from", dplyr::all_of(covariates))
+
+  # Aggregated one-step moves (X_{s-1}, X_s): the first-order transition structure of the data, used by as_tmat().
+  pairs <- moves |>
+    dplyr::count(from = j, to = l, name = "N")
+
+  # Second-order triples. For every observation X_s = l of a subject, the states two rows and one row earlier are h = X_{s-2} and j = X_{s-1}. The first two observations of each subject have no such history and are dropped.
+  trip <- moves |>
+    dplyr::filter(!is.na(h)) |>
+    dplyr::select("id", "h", "j", "l", "s", "d", dplyr::all_of(covariates))
 
   if (nrow(trip) == 0L)
     stop("No second-order triples found: each subject needs >= 3 observations.",
@@ -163,7 +168,7 @@ prep2 <- function(data, id = "id", time = "time", state = "state", covariates = 
 
   # Return the counts together with the information later functions need.
   structure(
-    list(N = N, Y = Y, triples = trip, pairs = pairs,
+    list(N = N, Y = Y, triples = trip, pairs = pairs, moves = moves,
          states = states, absorbing = as.character(absorbing), covariates = covariates,
          n = n, ntriples = nrow(trip), time.range = range(panel$time)),
     class = "msm2data"

@@ -7,7 +7,7 @@
 #' @param conf.level Confidence level. Default 0.95.
 #' @param ci Confidence-interval type: "wald" (default) or "logit". The logit interval is built on the log-odds scale (delta method) and stays inside (0, 1), behaving better for probabilities near 0 or 1. At the boundary (p = 0 or p = 1, e.g. an absorbing-state row) the logit transform is undefined and the interval degenerates to the point estimate [p, p] rather than [0, 1].
 #' @param clip For ci = "wald", clip the interval to [0, 1] (default TRUE).
-#' @return An object of class "P2est": the \code{estimate} tibble (one row per observed transition \eqn{h \to j \to \ell}, with columns \code{h, j, l, p, se, lower, upper, n.trans, at.risk}), the point/CI/se tensors \code{P}, \code{P.lower}, \code{P.upper}, \code{P.se} (layout \code{P[j, l, h]}), and metadata.
+#' @return An object of class "P2est": the \code{estimate} tibble (one row per observed transition \eqn{h \to j \to \ell}, with columns \code{h, j, l, p, se, lower, upper, n.trans, at.risk}), the point/CI/se tensors \code{P}, \code{P.lower}, \code{P.upper}, \code{P.se} (layout \code{P[j, l, h]}), the time-resolved counts \code{N} of \code{\link{prep2}} (used by \code{\link{markov_test}}), and metadata.
 #' @section Interval choice:
 #' Wald intervals for a proportion are known to behave poorly when the
 #' probability is close to 0 or 1 or the number at risk is small (Brown, Cai
@@ -117,7 +117,8 @@ P2est <- function(object, conf.level = 0.95, ci = c("wald", "logit"), clip = TRU
         estimator = "RPE", 
         conf.level = conf.level, 
         ci = ci, 
-        n = object$n),
+        n = object$n,
+        N = object$N),
     class = "P2est"
   )
 }

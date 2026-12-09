@@ -40,12 +40,16 @@ reference:
 - title: Does the previous time matter?
   desc: >
     Compare trajectories across the states occupied at the previous time,
-    with evolution or bootstrap intervals.
+    with evolution or bootstrap intervals; test the Markov order; and
+    estimate the transition probabilities by history without assuming the
+    Markov property (landmark Aalen-Johansen).
   contents:
   - compare2
   - overlap_step
   - plot.msm2pred
   - markov_test
+  - LMAJ2
+  - plot.LMAJ2
 
 - title: Covariates
   desc: >

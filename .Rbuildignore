@@ -11,3 +11,4 @@
 ^\.gitignore$
 ^vignettes/.*\.orig$
 ^vignettes/precompile\.R$
+^desarrollo$

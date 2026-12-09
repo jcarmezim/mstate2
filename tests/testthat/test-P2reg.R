@@ -226,3 +226,34 @@ test_that("a categorical covariate with a single level in a history is reported,
   P <- predict(a, newdata = data.frame(g2 = "in_bb"))
   expect_equal(P["B", , "B"], P2est(d2)$P["B", , "B"])   # kept at the RPE
 })
+
+test_that("P2reg_all applies min.events destination by destination", {
+  set.seed(11)
+  st <- c("A", "B", "C", "D")
+  P <- array(0, c(4, 4, 4), dimnames = list(st, st, st))
+  P["A", , ] <- c(0.85, 0.10, 0.01, 0.04)
+  P["B", , ] <- c(0.05, 0.80, 0.10, 0.05)
+  P["C", c("C", "D"), ] <- c(0.8, 0.2)
+  P["D", "D", ] <- 1
+  pan <- simulate2(400, P, P[, , "A"], init = c(A = 1, B = 0, C = 0, D = 0))
+  pan$age <- stats::rnorm(400)[pan$id]
+  d <- prep2(pan, covariates = "age", states = st)
+  cnt <- dplyr::count(d$triples[as.character(d$triples$l) != as.character(d$triples$j), ], h, j, l)
+  rare <- cnt[cnt$n < 10, ]
+  expect_true(nrow(rare) > 0)
+  a <- P2reg_all(d, formula = ~ age, min.events = 10)
+  for (k in seq_len(nrow(rare))) {
+    key <- paste(rare$h[k], rare$j[k], sep = "|")
+    if (!is.null(a$fits[[key]])) expect_false(as.character(rare$l[k]) %in% names(a$fits[[key]]$models))
+  }
+  ## rare destinations keep their RPE probability in the predicted tensor
+  tens <- predict(a, data.frame(age = 1.5))
+  r <- rare[1, ]
+  if (!is.null(a$fits[[paste(r$h, r$j, sep = "|")]]))
+    expect_equal(tens[as.character(r$j), as.character(r$l), as.character(r$h)],
+                 a$rpe$P[as.character(r$j), as.character(r$l), as.character(r$h)])
+  rs <- apply(tens, c(1, 3), sum)                   # observed histories sum to 1, unobserved ones to 0
+  expect_true(all(abs(rs[rs > 0] - 1) < 1e-12))
+  expect_true(any(nzchar(a$pairs$kept_rpe)))
+  expect_output(print(a), "kept at the RPE")
+})
