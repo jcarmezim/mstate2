@@ -503,7 +503,7 @@ Los pesos $w$ son los recuentos bootstrap: cada réplica reajusta los modelos.
 
 - Exacta: `formula = ~1` coincide con el estimador sin covariables; las probabilidades de cada perfil, grupo y paso suman 1.
 - Con un modelo verdadero de la clase (cadena de segundo orden en la que $Z$ actúa sobre el logit de B → C con el mismo efecto en cada paso), con 8000 pacientes las estimaciones coinciden con las verdaderas de Chapman–Kolmogorov para $z=-1, 0, 1$ (diferencia máxima 0,015).
-- Cobertura (`sim_lmaj2_cov.R`; 200 réplicas, 600 pacientes, censura independiente, $B = 100$):
+- Cobertura (`sim_lmaj2_cov.R`; 200 réplicas, 600 pacientes, censura independiente, $B = 100$; resultados en `res_lmaj2_cov_n600.rds`):
 
 | Celda | Verdad | Cobertura | Sesgo | Anchura |
 |---|---|---|---|---|
@@ -532,7 +532,9 @@ Los pesos $w$ son los recuentos bootstrap: cada réplica reajusta los modelos.
 | z=1 h=B n=3 | 0,981 | 0,900 | −0,0023 | 0,059 |
 | z=1 h=B n=4 | 0,995 | 0,905 | −0,0017 | 0,028 |
 
-  **Lectura:** el estimador es prácticamente insesgado (sesgo absoluto medio 0,004, máximo 0,014), pero los intervalos percentiles cubren algo menos de lo nominal: 0,87–0,955, media 0,907. Las causas probables son el tamaño pequeño de los grupos de historia (con 600 pacientes, unos pocos cientos en B en $t = 3$), las probabilidades cercanas a 1 en los pasos largos (donde los intervalos percentiles de una proporción son conocidamente cortos) y el uso de solo $B = 100$ réplicas, que hace inestable el cuantil del 2,5%. (En curso: la misma simulación con 1500 pacientes y $B = 200$, para comprobar si la cobertura se acerca a 0,95 al crecer la muestra.)
+  **Lectura:** el estimador es prácticamente insesgado (sesgo absoluto medio 0,004, máximo 0,014), pero los intervalos percentiles cubren algo menos de lo nominal: 0,87–0,955, media 0,907. Las causas probables son el tamaño pequeño de los grupos de historia (con 600 pacientes, unos pocos cientos en B en $t = 3$), las probabilidades cercanas a 1 en los pasos largos (donde los intervalos percentiles de una proporción son conocidamente cortos) y el uso de solo $B = 100$ réplicas, que hace inestable el cuantil del 2,5%.
+
+  **Comprobación con más pacientes** (`N_SUBJ=1500 B_BOOT=200 R_REPS=100`): la cobertura media sube a **0,94** (intervalo 0,90–0,97 entre celdas; el error Monte Carlo con 100 réplicas es $\approx0{,}022$) y el sesgo absoluto medio baja a 0,003. La subcobertura con 600 pacientes es, por tanto, un efecto de muestra pequeña y no un sesgo del método. **Recomendación:** con historias de pocos cientos de pacientes, usar $B\ge 500$ y presentar los intervalos como aproximados; agrupar *landmarks* (`pool = TRUE`) aumenta el tamaño efectivo y es la forma más directa de mejorarlos.
 
 ### 13.4 Limitaciones
 
