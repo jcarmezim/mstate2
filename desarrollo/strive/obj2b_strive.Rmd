@@ -21,12 +21,15 @@ B <- as.integer(Sys.getenv("B_BOOT", "200"))
 ```
 
 ```{r aviso, echo = FALSE, results = "asis"}
-if (demo) cat("> **Datos de demostración.** Este informe se ha generado con `shiny_data_demo.RData` del repositorio",
-              "STRIVE-ShinyAPP. Según su README, son datos **sintéticos**, generados por remuestreo marginal independiente:",
-              "las covariables son independientes de las trayectorias (comprobado: el efecto de la edad es nulo en todas las",
-              "transiciones). Los recuentos de cada transición coinciden con los del manuscrito, pero no se sabe si las",
-              "trayectorias conservan la dependencia temporal real. Los resultados sirven para comprobar el análisis,",
-              "**no para interpretarlos clínicamente**. Con los datos reales basta con definir `STRIVE_DATA`.\n")
+if (demo) cat("> **Datos de demostración (sintéticos).** Generados a partir de los datos reales así:",
+              "(1) se conserva el **camino** de cada paciente (qué estados visitó y en qué orden);",
+              "(2) cada **duración** se sustituye por una elegida al azar entre todas las duraciones reales del mismo tipo",
+              "de transición, de forma independiente en cada visita; (3) las **covariables** se asignan al azar, independientes",
+              "de la trayectoria. Por tanto se conserva la dependencia del *destino* respecto del estado previo y la forma real",
+              "de las duraciones de cada transición, pero se pierden la dependencia de las duraciones respecto de la historia",
+              "y de las duraciones anteriores, el calendario real y todos los efectos de las covariables. Los resultados",
+              "sirven para comprobar el análisis, **no para interpretarlos clínicamente**. Con los datos reales basta con",
+              "definir `STRIVE_DATA`.\n")
 ```
 
 ## 1. Datos y panel diario
@@ -150,6 +153,19 @@ dif_par <- function(lm, g1, g2, estado, pasos) {
 }
 bind_rows(dif_par(lm_asd, "NIV", "MV", "Disch", c(1, 3, 7, 14)),
           dif_par(lm_asd, "NIV", "MV", "Death", c(1, 3, 7, 14)))
+```
+
+¿Depende la **duración** de una estancia del estado previo? Para cada transición desde un estado al que se llega
+desde más de un sitio, test de Kruskal–Wallis de las duraciones (en días, sin discretizar) según el origen. En
+los datos de demostración no puede haber diferencias (cada duración se sorteó entre todas las de su transición); en
+los reales, una diferencia es otra fuente de dependencia de segundo orden, distinta de la del destino.
+
+```{r duraciones}
+ev2 <- ev |> group_by(pid) |> mutate(origen = lag(from), soj = Tstop - Tstart) |> ungroup() |> filter(!is.na(origen))
+ev2 |> group_by(desde = lab[from], hacia = lab[to]) |> filter(n_distinct(origen) > 1) |>
+  summarise(origenes = paste(lab[sort(unique(origen))], collapse = "/"), n = n(),
+            medianas = paste(round(tapply(soj, origen, median), 1), collapse = "/"),
+            p.kw = suppressWarnings(kruskal.test(soj, factor(origen))$p.value), .groups = "drop")
 ```
 
 ## 5. Sensibilidad: unidad de medio día

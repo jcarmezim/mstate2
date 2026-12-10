@@ -11,7 +11,7 @@ output: github_document
 
 
 
-> **Datos de demostración.** Este informe se ha generado con `shiny_data_demo.RData` del repositorio STRIVE-ShinyAPP. Según su README, son datos **sintéticos**, generados por remuestreo marginal independiente: las covariables son independientes de las trayectorias (comprobado: el efecto de la edad es nulo en todas las transiciones). Los recuentos de cada transición coinciden con los del manuscrito, pero no se sabe si las trayectorias conservan la dependencia temporal real. Los resultados sirven para comprobar el análisis, **no para interpretarlos clínicamente**. Con los datos reales basta con definir `STRIVE_DATA`.
+> **Datos de demostración (sintéticos).** Generados a partir de los datos reales así: (1) se conserva el **camino** de cada paciente (qué estados visitó y en qué orden); (2) cada **duración** se sustituye por una elegida al azar entre todas las duraciones reales del mismo tipo de transición, de forma independiente en cada visita; (3) las **covariables** se asignan al azar, independientes de la trayectoria. Por tanto se conserva la dependencia del *destino* respecto del estado previo y la forma real de las duraciones de cada transición, pero se pierden la dependencia de las duraciones respecto de la historia y de las duraciones anteriores, el calendario real y todos los efectos de las covariables. Los resultados sirven para comprobar el análisis, **no para interpretarlos clínicamente**. Con los datos reales basta con definir `STRIVE_DATA`.
 
 ## 1. Datos y panel diario
 
@@ -355,6 +355,30 @@ bind_rows(dif_par(lm_asd, "NIV", "MV", "Disch", c(1, 3, 7, 14)),
 #> 6     3 Death    -0.0256  -0.0557  -0.00227
 #> 7     7 Death    -0.0512  -0.0977  -0.0124 
 #> 8    14 Death    -0.0666  -0.129   -0.0172
+```
+
+¿Depende la **duración** de una estancia del estado previo? Para cada transición desde un estado al que se llega
+desde más de un sitio, test de Kruskal–Wallis de las duraciones (en días, sin discretizar) según el origen. En
+los datos de demostración no puede haber diferencias (cada duración se sorteó entre todas las de su transición); en
+los reales, una diferencia es otra fuente de dependencia de segundo orden, distinta de la del destino.
+
+
+```r
+ev2 <- ev |> group_by(pid) |> mutate(origen = lag(from), soj = Tstop - Tstart) |> ungroup() |> filter(!is.na(origen))
+ev2 |> group_by(desde = lab[from], hacia = lab[to]) |> filter(n_distinct(origen) > 1) |>
+  summarise(origenes = paste(lab[sort(unique(origen))], collapse = "/"), n = n(),
+            medianas = paste(round(tapply(soj, origen, median), 1), collapse = "/"),
+            p.kw = suppressWarnings(kruskal.test(soj, factor(origen))$p.value), .groups = "drop")
+```
+
+```
+#> # A tibble: 4 × 6
+#>   desde hacia origenes     n medianas  p.kw
+#>   <chr> <chr> <chr>    <int> <chr>    <dbl>
+#> 1 ASD   Death NIV/MV      54 12.5/7   0.323
+#> 2 ASD   Disch NIV/MV    1816 1/1      0.100
+#> 3 MV    ASD   Adm/NIV    183 5.3/5.5  0.729
+#> 4 MV    Death Adm/NIV     94 11.2/9   0.335
 ```
 
 ## 5. Sensibilidad: unidad de medio día

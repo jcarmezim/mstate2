@@ -694,13 +694,29 @@ Estas cinco transiciones son el punto de partida del Obj. 2b (§16).
 
 ### 16.1 Los datos de demostración
 
-`shiny_data_demo.RData` del repositorio `STRIVE-ShinyAPP` tiene la estructura de los datos reales: 4968 pacientes, seis estados y once transiciones. Según su README, se generó «por remuestreo marginal independiente». Al comprobarlo se ve lo siguiente:
+`shiny_data_demo.RData` del repositorio `STRIVE-ShinyAPP` se generó a partir de los datos reales con `generate_synthetic_data.R` (semilla 42), así:
 
-- **Recuentos y trayectorias conservados.** Los recuentos de cada transición coinciden con los del manuscrito (1906 a NIV/HFNC, 277 a MV/ECMO, 275 muertes), y las trayectorias son coherentes: la frecuencia conjunta de caminos completos se mantiene, por ejemplo ASD → muerte tras MV en el 12% y tras solo NIV en el 1,9%.
-- **Covariables independientes de la trayectoria.** En un Cox estratificado por transición, la edad tiene un efecto nulo (HR 1,0001 por año). En el modelo real es claramente positiva (p. ej. +48% de riesgo de muerte desde NIV/HFNC por cada 5 años).
-- **Tiempos dentro de cada camino:** no se puede saber si conservan la dependencia real. La correlación entre la estancia en el ingreso y la estancia en NIV es 0,035.
+1. **Camino:** se conserva el de cada paciente real (qué estados visitó y en qué orden).
+2. **Duraciones:** cada una se sustituye por otra elegida al azar entre todas las duraciones reales del mismo tipo de transición ($j \to \ell$), de forma independiente en cada visita. Los tiempos de entrada se reconstruyen sumándolas.
+3. **Covariables:** cada paciente sintético recibe un perfil al azar, obtenido por remuestreo marginal independiente de cada variable.
 
-Por eso los resultados de abajo **prueban el análisis, pero no se pueden interpretar clínicamente**. Los análisis con covariables son nulos por construcción.
+Qué implica para el análisis de orden:
+
+| Propiedad | En la demo | Comprobación |
+|---|---|---|
+| Recuentos de cada transición y frecuencia de cada camino | Real | 1906 a NIV/HFNC, 277 a MV/ECMO, 275 muertes, como el manuscrito |
+| Dependencia del **destino** respecto del estado previo (cadena de saltos) | Real | ASD → muerte: 12% si se llegó desde MV y 1,9% desde NIV |
+| Forma de la distribución de cada duración $j \to \ell$ (p. ej. muchas estancias en ASD < 1 día) | Real | — |
+| Dependencia de la **duración** respecto del estado previo | Eliminada | ASD → alta: misma distribución desde NIV y desde MV (Kruskal–Wallis p = 0,10) |
+| Correlación entre duraciones sucesivas de un paciente (fragilidad) y calendario real | Eliminados | Correlación entre la estancia en el ingreso y la de NIV: 0,035 |
+| Efectos de las covariables | Eliminados | Edad: HR 1,0001 por año (en el modelo real, +48% de muerte desde NIV/HFNC por cada 5 años) |
+
+Así que, en la demo, la dependencia de segundo orden que puede aparecer viene de dos fuentes reales:
+
+- el destino depende de dónde se llega;
+- la forma no geométrica de las duraciones produce un efecto del primer día en el estado ($h = j$ frente a $h \neq j$).
+
+Lo que no puede aparecer es la dependencia de la duración respecto de la historia, ni la que viene de la fragilidad o del calendario. Las violaciones del manuscrito en MV → ASD y MV → muerte, que la demo no reproduce, podrían venir justamente de ahí. El informe incluye la comprobación de las duraciones según el origen (§4 del informe), que con los datos reales distingue las dos fuentes.
 
 ### 16.2 Discretización
 
@@ -737,7 +753,9 @@ Es la misma decisión que DIVINE, donde las estancias de medio día se redondeab
 
 El LRT vuelve a rechazar donde el log-rank no lo hace, como en DIVINE (§15.3).
 
-**¿Estado previo o duración?** En cada estado actual, la historia $h = j$ («ya estaba ayer») frente a $h \neq j$ («primer día en $j$») mezcla el efecto de segundo orden con el de la duración en el estado. Por eso el informe compara también las historias de llegada entre sí. Entre los que acaban de llegar a ASD, los que venían de NIV tienen, a 14 días, 6,7 puntos menos de probabilidad de muerte que los que venían de MV (IC 95% bootstrap pareado: 1,7 a 12,9) y 7,0 puntos más de alta (0,7 a 13,8). Esta sí es una dependencia del *estado previo*, no de la duración.
+**¿Estado previo o duración?** En cada estado actual, la historia $h = j$ («ya estaba ayer») frente a $h \neq j$ («primer día en $j$») mezcla el efecto de segundo orden con el de la duración en el estado. Por eso el informe compara también las historias de llegada entre sí. Entre los que acaban de llegar a ASD, los que venían de NIV tienen, a 14 días, 6,7 puntos menos de probabilidad de muerte que los que venían de MV (IC 95% bootstrap pareado: 1,7 a 12,9) y 7,0 puntos más de alta (0,7 a 13,8). Esta sí es una dependencia del *estado previo*, no de la duración. Además, en la demo procede de los caminos reales (§16.1), así que es esperable que se mantenga con los datos reales; el curso temporal sí es sintético.
+
+**Qué es fiable de la demo.** El rechazo en ASD combina las dos fuentes reales (destino según el origen y estancias muy cortas en ASD), así que es esperable que se mantenga. Los resultados límite en NIV y MV, y todo lo que depende del calendario o de las covariables, solo se podrán valorar con los datos reales.
 
 **Supermodelo.** Desde ASD, el pronóstico de los que ya llevaban tiempo en ASD empeora con el día del *landmark*: el alta a 14 días baja del 91% (día 2) al 75% (día 10). El de los recién llegados desde NIV o MV es estable. La mezcla (`LMAJ`) cambia mucho con el día, así que el agrupado simple no es adecuado.
 
