@@ -31,7 +31,9 @@
 
 \item{add}{Overlay on the current plot. Default FALSE.}
 
-\item{legend, dualaxis}{Draw the legend / the dual step-and-time axis.}
+\item{legend}{Draw the legend: \code{TRUE} (top right), \code{FALSE}, or a position for \code{legend()}, e.g. \code{"bottomright"}.}
+
+\item{dualaxis}{Draw the dual step-and-time axis.}
 
 \item{mark.overlap}{For a two-group interval plot, draw a vertical line at the first overlap step. Default TRUE.}
 

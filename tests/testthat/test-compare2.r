@@ -58,6 +58,8 @@ test_that("plot.msm2pred infers the plot type from whether bounds are present", 
   cmp_no <- compare2(toy_fit(), c("A", "B"), "B", "B", nsteps = 4, bounds = FALSE)
   expect_silent(plot(cmp_ci))   # type = NULL -> "interval" (has bounds)
   expect_silent(plot(cmp_no))   # type = NULL -> "curve" (no bounds)
+  expect_silent(plot(cmp_ci, legend = "bottomright"))   # legend at a given position
+  expect_silent(plot(cmp_ci, legend = FALSE))
 })
 
 test_that("plot.msm2pred marks the overlap step when the intervals do overlap", {

@@ -20,6 +20,7 @@ package:
   functions of the step only, or collinear) are found by a pivoted QR of the
   weighted design and reported in `notes` as `"not estimable"` (was
   `"constant"`).
+* `plot.msm2pred()`: `legend` also accepts a position (e.g. `"bottomright"`).
 * `as_msdata()`: converts the daily panel of a `prep2()` object into an
   `mstate::msdata` data frame (the state of day t occupies [t, t + 1)), so
   that `mstate::coxph`/`msfit()`/`probtrans()`/`LMAJ()` can be run on the

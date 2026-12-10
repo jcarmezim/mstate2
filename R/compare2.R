@@ -196,7 +196,8 @@ summary.msm2pred <- function(object, ...) {
 #' @param type "interval" (shaded bands) or "curve" (lines only). Defaults to "interval" when bounds exist, else "curve".
 #' @param col,lty,lwd,alpha Appearance of lines and interval shading. The colours are used in the order of \code{h} in \code{\link{compare2}}
 #' @param add Overlay on the current plot. Default FALSE.
-#' @param legend,dualaxis Draw the legend / the dual step-and-time axis.
+#' @param legend Draw the legend: \code{TRUE} (top right), \code{FALSE}, or a position for \code{legend()}, e.g. \code{"bottomright"}.
+#' @param dualaxis Draw the dual step-and-time axis.
 #' @param mark.overlap For a two-group interval plot, draw a vertical line at the first overlap step. Default TRUE.
 #' @param ylim,main,xlab,ylab Standard graphical parameters.
 #' @param ... Passed to the initial plot().
@@ -273,8 +274,9 @@ plot.msm2pred <- function(x, type = NULL, col = NULL, lty = 1, lwd = 2, alpha = 
     os <- overlap_step(x)
     if (!is.na(os$n)) abline(v = os$n, lty = 3, col = "grey40")
   }
-  if (legend && !add)
-    legend("topright", legend = groups, col = col, lty = 1, lwd = lwd, bty = "n")
+  if ((isTRUE(legend) || is.character(legend)) && !add)
+    graphics::legend(if (is.character(legend)) legend[1L] else "topright", legend = groups, col = col, lty = 1,
+                     lwd = lwd, bty = "n")
   invisible(x)
 }
 

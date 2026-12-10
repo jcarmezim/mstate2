@@ -1,0 +1,227 @@
+---
+title: "Obj. 2b: orden de Markov y modelos de segundo orden en STRIVE (FLU 003 Plus)"
+output: github_document
+---
+
+<!-- Se ejecuta desde esta carpeta (desarrollo/strive):
+       STRIVE_DATA=/ruta/shiny_data.RData Rscript -e 'knitr::knit("obj2b_strive.Rmd")'
+     STRIVE_DATA debe contener el objeto `data_msm_mod` (formato msdata de mstate, el de la aplicación Shiny).
+     Para probarlo, los datos sintéticos de demostración están en https://github.com/jcarmezim/STRIVE-ShinyAPP
+     (shiny_data_demo.RData). B_BOOT fija las réplicas bootstrap (200). -->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(comment = "#>", fig.path = "figuras/", fig.width = 8, fig.height = 4.5, dpi = 110,
+                      message = FALSE)
+options(width = 110, pillar.print_min = 30, tibble.width = Inf)
+suppressMessages({library(mstate2); library(dplyr); library(tidyr)})
+ruta <- Sys.getenv("STRIVE_DATA")
+if (!nzchar(ruta) || !file.exists(ruta)) stop("Define STRIVE_DATA con la ruta del .RData que contiene `data_msm_mod`.")
+demo <- grepl("demo", basename(ruta))
+B <- as.integer(Sys.getenv("B_BOOT", "200"))
+```
+
+```{r aviso, echo = FALSE, results = "asis"}
+if (demo) cat("> **Datos de demostración.** Este informe se ha generado con `shiny_data_demo.RData` del repositorio",
+              "STRIVE-ShinyAPP. Según su README, son datos **sintéticos**, generados por remuestreo marginal independiente:",
+              "las covariables son independientes de las trayectorias (comprobado: el efecto de la edad es nulo en todas las",
+              "transiciones). Los recuentos de cada transición coinciden con los del manuscrito, pero no se sabe si las",
+              "trayectorias conservan la dependencia temporal real. Los resultados sirven para comprobar el análisis,",
+              "**no para interpretarlos clínicamente**. Con los datos reales basta con definir `STRIVE_DATA`.\n")
+```
+
+## 1. Datos y panel diario
+
+```{r datos}
+e <- new.env(); load(ruta, envir = e)
+ms <- e$data_msm_mod
+lab <- c("Adm", "NIV", "MV", "ASD", "Disch", "Death")   # ingreso, NIV/HFNC, MV/ECMO, retirada del soporte avanzado, alta, muerte
+covs <- c("resp_patho", "age", "gender", "country_cat", "copd", "cardio", "renal")
+ev <- ms |> filter(status == 1) |> arrange(pid, Tstart)
+c(pacientes = n_distinct(ms$pid), transiciones = nrow(ev))
+table(transicion = paste(lab[ev$from], "->", lab[ev$to]))
+```
+
+Los tiempos están en días con fracciones (hasta centésimas). Un 21% de las estancias en el ingreso y un 38% de las de
+retirada del soporte avanzado duran menos de un día. Si se redondean las fechas de entrada, esos estados desaparecen
+del panel diario y aparecen transiciones que no existen (Adm → ASD, NIV → Disch). Como todas las trayectorias siguen
+el orden Adm → NIV → MV → ASD → (Disch | Death), se pasan al formato de estancias (como DIVINE) y **cada estado
+visitado ocupa al menos un día**: la estancia se redondea con `rnd()` y, si queda en 0, se eleva a 1. Así se conserva
+la secuencia de estados, que es lo que determina el orden de Markov. El coste es alargar las estancias muy cortas
+(se cuantifica abajo); el §5 repite el test con medios días.
+
+```{r panel}
+estancias <- function(ms, unidad = 1) {
+  ev <- ms |> filter(status == 1) |> arrange(pid, Tstart)
+  base <- ms |> group_by(pid) |> slice(1) |> ungroup() |> select(pid, all_of(covs))
+  soj <- ev |> mutate(st = lab[from], d = Tstop - Tstart) |> select(pid, st, d) |>
+    pivot_wider(names_from = st, values_from = d, values_fill = 0)
+  ab <- ev |> group_by(pid) |> summarise(disch = as.integer(any(to == 5)), death = as.integer(any(to == 6)))
+  cens <- ms |> group_by(pid) |> filter(!any(status == 1 & to %in% 5:6)) |>
+    summarise(st = lab[max(from)], d = max(Tstop) - max(Tstart))       # censurados: tiempo desde la última entrada
+  sj <- base |> left_join(soj, by = "pid") |> left_join(ab, by = "pid")
+  for (st in setdiff(lab[1:4], names(sj))) sj[[st]] <- 0
+  for (k in seq_len(nrow(cens))) sj[sj$pid == cens$pid[k], cens$st[k]] <- cens$d[k]
+  sj <- mutate(sj, across(c(Adm, NIV, MV, ASD, disch, death), \(x) replace(x, is.na(x), 0)))
+  sube <- sum(sapply(lab[1:4], \(s) sum(sj[[s]] > 0 & rnd(sj[[s]] / unidad) == 0)))
+  sj <- mutate(sj, across(c(Adm, NIV, MV, ASD), \(x) ifelse(x > 0, pmax(1, rnd(x / unidad)), 0), .names = "t_{.col}"))
+  x <- msprep2(sj, durations = c(Adm = "t_Adm", NIV = "t_NIV", MV = "t_MV", ASD = "t_ASD"),
+               outcome = c(Disch = "disch", Death = "death"), id = "pid", keep = covs)
+  attr(x, "elevadas") <- sube
+  x
+}
+x <- estancias(ms)
+x
+c(estancias_elevadas_a_un_dia = attr(x, "elevadas"))
+d <- prep2(x$panel, states = lab, covariates = covs)
+```
+
+## 2. Test del orden de Markov
+
+Hipótesis nula: la probabilidad de pasar mañana de $j$ a $\ell$ no depende del estado de ayer, $h$. En cada estado
+actual, las historias posibles son quedarse ($h = j$, el paciente ya estaba en $j$) o haber llegado desde un estado
+anterior ($h \neq j$, primer día en $j$). Por eso el test detecta tanto la dependencia del estado previo como la del
+tiempo pasado en el estado (efecto semi-Markov del primer día).
+
+```{r markov}
+markov_test(d, by = "state")
+mt <- markov_test(d)
+mt
+mt_lrt <- markov_test(d, method = "lrt")
+```
+
+Comparación con las cinco transiciones en las que el manuscrito (con `mstate::MarkovTest()`, Titman y Putter, 2022)
+encontró violaciones:
+
+```{r manuscrito}
+manuscrito <- tibble(j = c("NIV", "NIV", "MV", "MV", "ASD"), l = c("MV", "ASD", "ASD", "Death", "Disch"))
+mt_tab <- as_tibble(as.data.frame(mt))
+lrt_tab <- as_tibble(as.data.frame(mt_lrt))
+manuscrito |>
+  left_join(select(mt_tab, j, l, p.logrank = p.adj), by = c("j", "l")) |>
+  left_join(select(lrt_tab, j, l, p.lrt = p.adj), by = c("j", "l")) |>
+  mutate(across(starts_with("p."), \(p) format.pval(p, digits = 2, eps = 1e-4)))
+```
+
+## 3. Modelo de segundo orden frente al de primer orden
+
+Estimaciones de un paso (RPE) de las transiciones desde los estados con más de una historia, y comparación de las
+predicciones a 14 días con el primer orden estimado con los mismos pacientes (`P1est()`), con bootstrap pareado.
+
+```{r segundo-orden}
+bt <- P2boot(d, B = B, seed = 1)
+p1 <- P1est(bt)
+bt$estimate |> filter(j %in% c("NIV", "MV", "ASD"), l != j) |>
+  select(h, j, l, p, lower, upper, n.trans, at.risk)
+dt <- divergence_table(bt, p1, nsteps = 14)
+as_tibble(dt) |> filter(diff_steps > 0 | separated_steps > 0)
+```
+
+```{r compare-asd, fig.cap = "ASD → alta: segundo orden por estado previo frente al primer orden."}
+co <- compare_order(bt, p1, h = c("NIV", "MV", "ASD"), j = "ASD", l = "Disch", nsteps = 14)
+divergence(co)
+plot(co, dualaxis = FALSE, legend = "bottomright", xlab = "días (n)", main = "ASD -> alta")
+```
+
+## 4. Landmark Aalen–Johansen por historia (sin supuesto de Markov)
+
+*Landmarks* en los días 2 a 10, agrupados, con 14 días de horizonte. Para cada estado actual se compara la historia
+con el primer orden sin supuesto de Markov (`LMAJ`) y con el de Markov (`Markov AJ`).
+
+```{r lmaj2, fig.cap = "Probabilidad de alta desde ASD según el estado del día anterior (landmarks 2-10 agrupados)."}
+lm_asd <- LMAJ2(d, j = "ASD", t = 2:10, nsteps = 14, pool = TRUE, B = B, seed = 1)
+lm_asd
+plot(lm_asd, state = "Disch")
+lm_niv <- LMAJ2(d, j = "NIV", t = 2:10, nsteps = 14, pool = TRUE, B = B, seed = 1)
+lm_niv
+subset(lm_niv$diff, step %in% c(1, 3, 7, 14) & state %in% c("MV", "ASD", "Death"))
+```
+
+¿Importa **de dónde** se llega o solo **cuánto tiempo** se lleva en el estado? Entre los que acaban de llegar a ASD,
+diferencia pareada (mismas réplicas bootstrap) entre los que venían de NIV y los que venían de MV:
+
+```{r niv-vs-mv}
+dif_par <- function(lm, g1, g2, estado, pasos) {
+  pr <- lm$prob
+  r1 <- which(pr$group == g1 & pr$state == estado & pr$step %in% pasos)
+  r2 <- which(pr$group == g2 & pr$state == estado & pr$step %in% pasos)
+  dd <- lm$boot[r1, , drop = FALSE] - lm$boot[r2, , drop = FALSE]
+  tibble(step = pr$step[r1], estado = estado, diferencia = pr$estimate[r1] - pr$estimate[r2],
+         lower = apply(dd, 1, quantile, 0.025, na.rm = TRUE), upper = apply(dd, 1, quantile, 0.975, na.rm = TRUE))
+}
+bind_rows(dif_par(lm_asd, "NIV", "MV", "Disch", c(1, 3, 7, 14)),
+          dif_par(lm_asd, "NIV", "MV", "Death", c(1, 3, 7, 14)))
+```
+
+## 5. Sensibilidad: unidad de medio día
+
+```{r medio-dia}
+x05 <- estancias(ms, unidad = 0.5)
+c(estancias_elevadas = attr(x05, "elevadas"))
+d05 <- prep2(x05$panel, states = lab)
+markov_test(d05, by = "state")
+```
+
+## 6. Supermodelo landmark y covariables
+
+Probabilidad de alta y de muerte a 14 días desde ASD y desde NIV, según el día del *landmark* (supermodelo,
+`~ landmark`):
+
+```{r supermodelo}
+nd <- data.frame(landmark = c(2, 6, 10))
+sm <- lapply(c("ASD", "NIV"), \(j) LMAJ2(d, j = j, t = 2:10, nsteps = 14, pool = TRUE, B = 0,
+                                       formula = ~ landmark, newdata = nd))
+bind_rows(lapply(sm, \(s) s$prob |> filter(step == 14, state %in% c("Disch", "Death"), group != "Markov AJ") |>
+  mutate(desde = s$j, landmark = nd$landmark[as.integer(profile)]) |>
+  select(desde, group, landmark, state, estimate))) |>
+  pivot_wider(names_from = landmark, names_prefix = "dia_", values_from = estimate)
+```
+
+Con las covariables del manuscrito (infección, edad, país), desde NIV y con el supermodelo:
+
+```{r covariables}
+perfiles <- expand.grid(landmark = 4, resp_patho = c("Influenza", "COVID-19"), age = c(50, 75),
+                        country_cat = c("HIC", "LMIC"))
+lc <- LMAJ2(d, j = "NIV", t = 2:10, nsteps = 14, pool = TRUE, B = 0,
+            formula = ~ landmark + resp_patho + age + country_cat, newdata = perfiles)
+lc$prob |> filter(step == 14, state == "Death", group %in% c("Adm", "NIV", "LMAJ")) |>
+  mutate(perfil = as.integer(profile)) |>
+  left_join(mutate(perfiles, perfil = row_number()), by = "perfil") |>
+  select(group, resp_patho, age, country_cat, estimate) |>
+  pivot_wider(names_from = group, values_from = estimate)
+```
+
+## 7. Primer orden con *mstate* (comprobación)
+
+Con `as_msdata()` y empates de Breslow, `mstate::probtrans()` debe dar exactamente el Aalen–Johansen de primer orden
+de `LMAJ2()` sobre el mismo panel. Con datos diarios, `probtrans()` puede avisar de elementos diagonales negativos de
+$I + dA$: en un día con muchos empates, el incremento de Breslow de las salidas de un estado puede superar 1. El
+estimador de Aalen–Johansen discreto de `LMAJ2()` no tiene ese problema (usa proporciones), y las probabilidades
+coinciden.
+
+```{r mstate}
+msd <- as_msdata(d)
+strata <- survival::strata
+c0 <- survival::coxph(survival::Surv(Tstart, Tstop, status) ~ strata(trans), data = msd, ties = "breslow")
+lm6 <- LMAJ2(d, j = "NIV", t = 6, nsteps = 14, B = 0)
+pt <- mstate::probtrans(mstate::msfit(c0, trans = attr(msd, "trans")), predt = 6)
+k <- match("NIV", lab)
+at <- vapply(6 + 1:14, function(tt) max(which(pt[[k]]$time <= tt)), integer(1))
+all.equal(pt[[k]][at, paste0("pstate", match("Death", lab))],
+          lm6$prob$estimate[lm6$prob$group == "Markov AJ" & lm6$prob$state == "Death"])
+```
+
+## 8. Qué mirar al ejecutarlo con los datos reales
+
+1. **Test del orden (§2).** Informar el log-rank (estratificado por día). El LRT supone probabilidades constantes en
+   el tiempo y rechaza de más cuando cambia la mezcla de historias. Comparar con las cinco transiciones del
+   manuscrito.
+2. **¿Estado previo o duración?** En cada estado, la historia $h = j$ («ya estaba ayer») frente a $h \neq j$ («acaba
+   de llegar») mide sobre todo el efecto del primer día en el estado. La pregunta de segundo orden propiamente dicha es
+   si importa *de dónde* se llega: comparar las historias de llegada entre sí (§4, diferencia pareada NIV frente a MV
+   en ASD).
+3. **Discretización (§1 y §5).** Las conclusiones no deben depender de la unidad de tiempo: comparar el día con el
+   medio día.
+4. **Supermodelo (§6).** Si el pronóstico cambia con el día del *landmark*, informar el supermodelo, no el agrupado
+   simple.
+5. **Covariables (§6).** Con datos sintéticos las covariables no tienen efecto (son independientes de las
+   trayectorias); con los reales, comparar con los cocientes de riesgo del manuscrito.
