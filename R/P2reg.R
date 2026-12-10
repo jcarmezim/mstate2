@@ -627,6 +627,22 @@ summary.P2reg_all <- function(object, conf.level = 0.95, ...) {
 #'   are rescaled to 1 and a warning is given; the multinomial model never
 #'   needs it). Non-modelled histories keep their RPE row, and
 #'   absorbing states keep probability 1.
+#' @examples
+#' st <- c("A", "B", "C")   # C is absorbing
+#' tens <- array(0, c(3, 3, 3), dimnames = list(st, st, st))
+#' tens["A", "A", ] <- 0.7; tens["A", "B", ] <- 0.3
+#' tens["B", "B", "A"] <- 0.6; tens["B", "C", "A"] <- 0.4
+#' tens["B", "B", "B"] <- 0.3; tens["B", "C", "B"] <- 0.7
+#' tens["C", "C", ] <- 1
+#' first <- matrix(0, 3, 3, dimnames = list(st, st))
+#' first["A", c("A", "B")] <- c(0.7, 0.3)
+#' set.seed(1)
+#' panel <- simulate2(500, tens, first, init = c(A = 1, B = 0, C = 0))
+#' panel$age <- stats::rnorm(500, 60, 10)[panel$id]
+#' fit <- P2reg_all(prep2(panel, covariates = "age", states = st), formula = ~ age)
+#' P60 <- predict(fit, newdata = data.frame(age = 60))           # one tensor
+#' Pl <- predict(fit, newdata = data.frame(age = c(50, 70)))     # a list of two
+#' ckequations(P60, h = "A", j = "B", l = "C", nsteps = 4)
 #' @export
 predict.P2reg_all <- function(object, newdata, ...) {
 

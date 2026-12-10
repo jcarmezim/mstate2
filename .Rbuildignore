@@ -12,3 +12,4 @@
 ^vignettes/.*\.orig$
 ^vignettes/precompile\.R$
 ^desarrollo$
+^cran-comments\.md$

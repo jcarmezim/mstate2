@@ -19,10 +19,17 @@ Description: Nonparametric estimation and inference for second-order Markov
     transition probabilities with its variance and confidence intervals, the
     extended Chapman-Kolmogorov relation for n-step prediction, evolution
     intervals, the comparison of trajectories across the states at the
-    previous time, and simulation from a second-order model. Adds
-    subject-level bootstrap intervals for the n-step predictions. Builds on
-    Besalu and Gomez Melis (2024) "Second order Markov multistate models",
-    SORT, 48(2), 209-234.
+    previous time, and simulation from a second-order model, building on
+    Besalu and Gomez Melis (2024) <doi:10.57645/20.8080.02.19>. Adds
+    subject-level bootstrap intervals; tests of the first-order Markov
+    assumption (a time-stratified log-rank test, the discrete-time
+    counterpart of Titman and Putter (2022) <doi:10.1093/biostatistics/kxaa030>,
+    and likelihood-ratio and Wald tests); landmark Aalen-Johansen estimates
+    by state at the previous time, which need no Markov assumption, with
+    several landmarks, baseline covariates and the landmark supermodel;
+    discrete-time hazard and multinomial logit regression for covariates; and
+    conversion to and from the data formats of 'mstate'.
+Language: en-GB
 License: GPL (>= 3)
 Encoding: UTF-8
 Depends: R (>= 4.1.0)

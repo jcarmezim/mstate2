@@ -41,6 +41,9 @@
 
 \item{...}{Passed to the initial plot().}
 }
+\value{
+\code{x}, invisibly. Called for its side effect: the plot.
+}
 \description{
 Plot n-step evolution curves or evolution intervals
 }

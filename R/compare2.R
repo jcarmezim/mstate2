@@ -201,6 +201,7 @@ summary.msm2pred <- function(object, ...) {
 #' @param mark.overlap For a two-group interval plot, draw a vertical line at the first overlap step. Default TRUE.
 #' @param ylim,main,xlab,ylab Standard graphical parameters.
 #' @param ... Passed to the initial plot().
+#' @return \code{x}, invisibly. Called for its side effect: the plot.
 #' @examples
 #' st <- c("A", "B", "C") # C is absorbing
 #' tens <- array(0, c(3, 3, 3), dimnames = list(st, st, st))

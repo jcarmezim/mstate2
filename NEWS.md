@@ -21,6 +21,10 @@ package:
   weighted design and reported in `notes` as `"not estimable"` (was
   `"constant"`).
 * `plot.msm2pred()`: `legend` also accepts a position (e.g. `"bottomright"`).
+* CRAN preparation: examples for `plot.LMAJ2()`, `plot.probtrans2()` and
+  `predict.P2reg_all()`; `\value` for `plot.msm2pred()`; DOIs of the methods
+  papers in `Description`; spelling word list. The accented author names in
+  the package help page are no longer garbled.
 * `as_msdata()`: converts the daily panel of a `prep2()` object into an
   `mstate::msdata` data frame (the state of day t occupies [t, t + 1)), so
   that `mstate::coxph`/`msfit()`/`probtrans()`/`LMAJ()` can be run on the

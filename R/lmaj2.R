@@ -558,6 +558,20 @@ print.LMAJ2 <- function(x, ...) {
 #' @param legend.pos Position of the legend.
 #' @param ... Passed to \code{plot()}.
 #' @return \code{x}, invisibly.
+#' @examples
+#' st <- c("A", "B", "C")   # C is absorbing
+#' tens <- array(0, c(3, 3, 3), dimnames = list(st, st, st))
+#' tens["A", "A", ] <- 0.7; tens["A", "B", ] <- 0.3
+#' tens["B", "B", "A"] <- 0.6; tens["B", "C", "A"] <- 0.4
+#' tens["B", "B", "B"] <- 0.3; tens["B", "C", "B"] <- 0.7
+#' tens["C", "C", ] <- 1
+#' first <- matrix(0, 3, 3, dimnames = list(st, st))
+#' first["A", c("A", "B")] <- c(0.7, 0.3)
+#' set.seed(1)
+#' d <- prep2(simulate2(500, tens, first, init = c(A = 1, B = 0, C = 0)))
+#' lm <- LMAJ2(d, j = "B", t = 3, nsteps = 5, B = 50, seed = 1)
+#' plot(lm, state = "C")
+#' plot(lm, state = "C", groups = c("A", "B"), legend.pos = "bottomright")
 #' @export
 plot.LMAJ2 <- function(x, state, groups = NULL, landmark = NULL, profile = NULL, col = NULL, ylim = c(0, 1),
                        xlab = NULL, ylab = NULL, main = NULL, legend.pos = "topleft", ...) {

@@ -43,14 +43,14 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: Jo<U+00E3>o Carmezim \email{joaocarmezimcorreia@gmail.com}
+\strong{Maintainer}: João Carmezim \email{joaocarmezimcorreia@gmail.com}
 
 Authors:
 \itemize{
   \item Josu Najera-Zuloaga \email{josu.najera@ehu.eus} (creator of the package)
-  \item Mireia Besal<U+00FA>
-  \item Cristian Teb<U+00E9>
-  \item Guadalupe G<U+00F3>mez Melis
+  \item Mireia Besalú
+  \item Cristian Tebé
+  \item Guadalupe Gómez Melis
 }
 
 }

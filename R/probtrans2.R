@@ -166,6 +166,20 @@ probtrans2 <- function(x, h = NULL, j = NULL, nsteps = 9L) {
 #' @param bty Legend box type.
 #' @param ... Passed to the initial \code{plot()}.
 #' @return \code{x}, invisibly.
+#' @examples
+#' st <- c("A", "B", "C")   # C is absorbing
+#' tens <- array(0, c(3, 3, 3), dimnames = list(st, st, st))
+#' tens["A", "A", ] <- 0.7; tens["A", "B", ] <- 0.3
+#' tens["B", "B", "A"] <- 0.6; tens["B", "C", "A"] <- 0.4
+#' tens["B", "B", "B"] <- 0.3; tens["B", "C", "B"] <- 0.7
+#' tens["C", "C", ] <- 1
+#' first <- matrix(0, 3, 3, dimnames = list(st, st))
+#' first["A", c("A", "B")] <- c(0.7, 0.3)
+#' set.seed(1)
+#' fit <- P2est(prep2(simulate2(500, tens, first, init = c(A = 1, B = 0, C = 0))))
+#' pt2 <- probtrans2(fit, h = "A", j = "B", nsteps = 5)
+#' plot(pt2)
+#' plot(pt2, type = "filled")
 #' @export
 plot.probtrans2 <- function(x, from = NULL,
                             type = c("filled", "stacked", "single", "separate"),

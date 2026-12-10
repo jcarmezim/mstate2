@@ -55,7 +55,7 @@ Se actualiza cada vez que se añade o modifica algo. Las simulaciones están en 
 | Validación 3: aplicación a STRIVE (Obj. 2b) | §3.4.2 | Informe reproducible `desarrollo/strive/obj2b_strive.Rmd` (§16) | Preparado y probado con los datos sintéticos de demostración; falta ejecutarlo con los reales (§17) |
 | Obj. 2a: modelo de primer orden en STRIVE (Cox estratificado por transición, Schoenfeld, perfiles de riesgo, COVID-19 frente a gripe) | Obj. 2.2a; §3.2 | Fuera del paquete: *survival* + *mstate* y la aplicación Shiny `STRIVE-ShinyAPP`. Es el manuscrito «Risk of advanced respiratory support or death in hospitalized subjects with acute viral respiratory illness using multistate models» (Carmezim *et al.*, FLU 003 Plus, 4968 pacientes) | **Hecho** (manuscrito) |
 | Covariables y cocientes de riesgo por transición | Obj. 2.2a; §3.2 | Primer orden: `survival::coxph` + *mstate*. Segundo orden: `P2reg()` y `P2reg_all()` (binario cloglog o multinomial) | Existente; corregido en el cambio 4; multinomial en el cambio 10 |
-| Envío a CRAN, viñetas reproducibles | Obj. 3 | Viñetas regeneradas con DIVINE (§15); `R CMD check --as-cran` sin problemas del paquete | Falta el envío (§17) |
+| Envío a CRAN, viñetas reproducibles | Obj. 3 | Viñetas regeneradas con DIVINE (§15); `R CMD check --as-cran` sin problemas del paquete | Preparado; falta subir la versión y enviar (§17) |
 
 ---
 
@@ -776,7 +776,22 @@ Ejecutar el informe con los datos reales y revisar los puntos del §8 del inform
 Ordenados por prioridad para la tesis:
 
 1. **Ejecutar el Obj. 2b con los datos reales de STRIVE** (§16): `STRIVE_DATA=/ruta/shiny_data.RData Rscript -e 'knitr::knit("obj2b_strive.Rmd")'` desde `desarrollo/strive`. El informe ya está probado con los datos de demostración. Después, convertirlo en la segunda viñeta.
-2. **Envío a CRAN.** `R CMD check --as-cran` (construyendo las viñetas, sin manual PDF) queda en 2 WARNING y 2 NOTE, todos del entorno o esperables: el contenedor no tiene el *locale* `en_US.UTF-8`, ni `qpdf`, ni `pdflatex`, ni red para verificar la hora; y la versión es la de desarrollo, `0.1.0.9000`. Las viñetas ya están regeneradas con DIVINE (§15). Antes de enviar: subir la versión (p. ej. 0.2.0) y repetir el check en una máquina con LaTeX y `qpdf` (o con `rhub`/win-builder).
+2. **Envío a CRAN.** Preparación hecha el 2026-12-10:
+   - todas las funciones exportadas tienen `\value` y ejemplos ejecutables (se añadieron a `plot.LMAJ2()`, `plot.probtrans2()`, `predict.P2reg_all()` y `plot.msm2pred()`);
+   - el campo `Description` cita los dos artículos de los métodos con DOI, como pide CRAN;
+   - `Language: en-GB`, y `inst/WORDLIST` deja el corrector ortográfico sin errores (`spelling::spell_check_package()`);
+   - `cran-comments.md` contiene el borrador del mensaje de envío;
+   - se corrigieron los nombres con acentos del `Rd` del paquete, que salían como `<U+00E3>` porque la documentación se había generado sin *locale* UTF-8. Hay que generar siempre con `LC_ALL=C.UTF-8 Rscript -e 'devtools::document()'`.
+
+   `R CMD check --as-cran` (con viñetas, sin manual PDF, `LC_ALL=C.UTF-8`) da 0 ERROR, 1 WARNING y 2 NOTE, todos del entorno o esperables:
+   - el WARNING: falta `qpdf`;
+   - NOTE 1: no hay red para verificar la hora;
+   - NOTE 2: la versión de desarrollo, `0.1.0.9000`.
+
+   Queda en manos del autor:
+   - subir la versión (p. ej. 0.2.0);
+   - pasar win-builder y `rhub::rhub_check()` y anotar los resultados en `cran-comments.md`;
+   - revisar el comentario `"creator of the package"` de J. Najera-Zuloaga en `Authors@R`. En CRAN «creator» es el rol `cre` (el mantenedor), que tiene J. Carmezim, y ese comentario puede confundir al revisor.
 3. **Comprobar el método de Hoff *et al.* (2019)** con el artículo y ajustar la cita (§13.1). La red del contenedor no permite acceder a la editorial.
 4. Valorar si `compare2()` debe usar intervalos bootstrap por defecto (§11). Ahora no se cambia para no alterar la reproducción del artículo.
 5. Fuera del código: la colaboración con H. Putter (*mstate*), los manuscritos 2 y 3, y la tesis.
@@ -803,6 +818,7 @@ Ordenados por prioridad para la tesis:
 | 2026-12-09 | `LMAJ2()`: supermodelo *landmark* (`landmark`, `step` en la fórmula); detección de columnas no estimables por QR; `R CMD check --as-cran` | `R/lmaj2.R`, `desarrollo/simulaciones/sim_lmaj2_super.R` |
 | 2026-12-10 | Viñetas regeneradas con los datos reales de DIVINE; reproducción de la Tabla 2; textos revisados (test del orden, covariables, supermodelo) | `vignettes/*.Rmd`, `pkgdown/index.md` |
 | 2026-12-10 | Informe reproducible del Obj. 2b (STRIVE), probado con los datos sintéticos de demostración; `plot.msm2pred(legend = <posición>)` | `desarrollo/strive/`, `R/compare2.R` |
+| 2026-12-10 | Preparación para CRAN: ejemplos y `\value` completos, `Description` con DOI, `Language`, `inst/WORDLIST`, `cran-comments.md`; acentos del `Rd` del paquete corregidos | `DESCRIPTION`, `R/*.R`, `man/`, `inst/WORDLIST`, `cran-comments.md` |
 
 **Cómo reproducir las simulaciones** (desde la raíz del paquete; `R_REPS` controla el número de réplicas):
 
