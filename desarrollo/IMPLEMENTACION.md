@@ -31,9 +31,10 @@ Se actualiza cada vez que se añade o modifica algo. Las simulaciones están en 
 12. [Cambio 10: modelo multinomial en `P2reg()` y `P2reg_all()`](#12-cambio-10-modelo-multinomial-en-p2reg-y-p2reg_all)
 13. [Cambio 11: `LMAJ2()` con varios *landmarks* y con covariables](#13-cambio-11-lmaj2-con-varios-landmarks-y-con-covariables)
 14. [Cambio 12: supermodelo *landmark* (`landmark` y `step` en la fórmula de `LMAJ2()`)](#14-cambio-12-supermodelo-landmark-landmark-y-step-en-la-fórmula-de-lmaj2)
-15. [Pendientes y próximos pasos](#15-pendientes-y-próximos-pasos)
-16. [Historial de cambios](#16-historial-de-cambios)
-17. [Referencias](#17-referencias)
+15. [Resultados con los datos reales de DIVINE](#15-resultados-con-los-datos-reales-de-divine)
+16. [Pendientes y próximos pasos](#16-pendientes-y-próximos-pasos)
+17. [Historial de cambios](#17-historial-de-cambios)
+18. [Referencias](#18-referencias)
 
 ---
 
@@ -49,10 +50,11 @@ Se actualiza cada vez que se añade o modifica algo. Las simulaciones están en 
 | Funciones de preparación de datos, estimación y visualización **con las convenciones de *mstate*** | Obj. 3; §3.4.1 | `msprep2()`, `probtrans2()`, `as_tmat()`, `as_msdata()`, `plot.*` | Existente; `as_msdata()` nuevo (cambio 6) |
 | Validación 1: el estimador de segundo orden reproduce el de primer orden cuando se cumple Markov | §3.4.2 | Tests de `markov_test()` (no rechaza bajo primer orden) y de `LMAJ2()` (coincide con las proporciones empíricas y con Chapman–Kolmogorov) | **Implementado** |
 | Validación externa frente a *mstate* | §3.4.2 | `as_msdata()` + `mstate::probtrans()`/`LMAJ()`: coincidencia exacta con empates de Breslow; `mstate::MarkovTest()` frente a `markov_test()` | **Implementado** (cambios 6 y 7) |
-| Validación 2: reproducir Najera-Zuloaga *et al.* con DIVINE | §3.4.2 | `vignette("paper")` (ya existía) | Existente |
-| Validación 3: aplicación a STRIVE | §3.4.2 | — | Pendiente (requiere los datos) |
+| Validación 2: reproducir Najera-Zuloaga *et al.* con DIVINE | §3.4.2 | `vignette("paper")` y `tests/DIVINE_reproduction.R` | **Hecho** (§15): la Tabla 2 se reproduce con los datos reales (0,2238/0,0255/0,1509/0,0184 frente a 0,224/0,025/0,151/0,018) |
+| Validación 3: aplicación a STRIVE | §3.4.2 | — | Pendiente: Obj. 2b con los datos de STRIVE (§16) |
+| Obj. 2a: modelo de primer orden en STRIVE (Cox estratificado por transición, Schoenfeld, perfiles de riesgo, COVID-19 frente a gripe) | Obj. 2.2a; §3.2 | Fuera del paquete: *survival* + *mstate* y la aplicación Shiny `STRIVE-ShinyAPP`. Es el manuscrito «Risk of advanced respiratory support or death in hospitalized subjects with acute viral respiratory illness using multistate models» (Carmezim *et al.*, FLU 003 Plus, 4968 pacientes) | **Hecho** (manuscrito) |
 | Covariables y cocientes de riesgo por transición | Obj. 2.2a; §3.2 | Primer orden: `survival::coxph` + *mstate*. Segundo orden: `P2reg()` y `P2reg_all()` (binario cloglog o multinomial) | Existente; corregido en el cambio 4; multinomial en el cambio 10 |
-| Envío a CRAN, viñetas reproducibles | Obj. 3 | Fuentes de las viñetas actualizadas | Falta regenerarlas con DIVINE y `R CMD check --as-cran` (§13) |
+| Envío a CRAN, viñetas reproducibles | Obj. 3 | Viñetas regeneradas con DIVINE (§15); `R CMD check --as-cran` sin problemas del paquete | Falta el envío (§16) |
 
 ---
 
@@ -620,19 +622,91 @@ donde $x(Z,t_m,n)$ es la fila del diseño de la fórmula. Las reglas son:
 
 ---
 
-## 15. Pendientes y próximos pasos
+## 15. Resultados con los datos reales de DIVINE
 
-Ordenados por prioridad para la tesis:
+**Datos:** `MSM_Data.RData` del proyecto DIVINE (<https://github.com/bruigtp/DIVINE/tree/main/msm_data>): 2076 pacientes hospitalizados con COVID-19, un registro por paciente con los días en cada estado. No se incluye en el paquete. Las viñetas se regeneraron con `MSTATE2_DIVINE_DATA=/ruta/MSM_Data.RData Rscript vignettes/precompile.R` (unos 25 minutos, por el bootstrap).
 
-1. **Regenerar las viñetas con DIVINE.** Las fuentes (`vignettes/mstate2.Rmd.orig` y `reference.Rmd.orig`) ya incluyen el test log-rank, `LMAJ2()` (con covariables y supermodelo), el multinomial y `as_msdata()` con la comparación con *mstate*. Los datos de DIVINE no están en este contenedor. Ejecutar `MSTATE2_DIVINE_DATA=/ruta/MSM_Data.RData Rscript vignettes/precompile.R` y revisar la frase marcada con un comentario en la sección del test (sus conclusiones se escribieron para el LRT).
-2. **Envío a CRAN.** `R CMD check --as-cran` (construyendo las viñetas, sin manual PDF) queda en 2 WARNING y 2 NOTE, todos del entorno o esperables: el contenedor no tiene el *locale* `en_US.UTF-8`, ni `qpdf`, ni `pdflatex`, ni red para verificar la hora; y la versión de desarrollo `0.1.0.9000`. Tests (2 min) y ejemplos pasan. Antes de enviar: subir la versión (p. ej. 0.2.0), regenerar las viñetas con DIVINE y repetir el check en una máquina con LaTeX y `qpdf` (o con `rhub`/win-builder).
-3. **Comprobar el método de Hoff *et al.* (2019)** con el artículo y ajustar la cita (§13.1). La red del contenedor no permite acceder a la editorial.
-4. **Aplicación a STRIVE** (Obj. 2): 11 transiciones; usar `markov_test()` (log-rank), `LMAJ2()` con supermodelo y, para el primer orden con *mstate*, empates de Breslow (§8.4).
-5. Valorar si `compare2()` debe usar intervalos bootstrap por defecto (§11). Ahora no se cambia para no alterar la reproducción del artículo.
+### 15.1 Reproducción del artículo de métodos (validación 2 del plan)
+
+`tests/DIVINE_reproduction.R` y `vignette("paper")` reproducen la Tabla 2 de Najera-Zuloaga, Besalú y Gómez Melis (2025):
+
+| Probabilidad | Publicada | `mstate2` |
+|---|---|---|
+| NSP → SP → NIMV | 0,224 | 0,2238 |
+| SP → SP → NIMV | 0,025 | 0,0255 |
+| NSP → SP → IMV | 0,151 | 0,1509 |
+| SP → SP → IMV | 0,018 | 0,0184 |
+
+Las bandas de evolución se solapan por primera vez en el paso 5 (SP → NIMV) y en el paso 7 (SP → IMV), el «quinto día» y «entre el sexto y el séptimo día» del artículo.
+
+### 15.2 Validación externa frente a *mstate* con datos reales
+
+Con `as_msdata()` y un Cox nulo con empates de Breslow, `mstate::probtrans()` da exactamente (`all.equal` = `TRUE`) el Aalen–Johansen de primer orden de `LMAJ2()` desde SP en el día 5, en los 14 pasos. Es la comprobación del §8, ahora con DIVINE en lugar de datos simulados.
+
+### 15.3 Test del orden de Markov
+
+Por estado actual (`by = "state"`), el test log-rank estratificado por día rechaza el primer orden en SP, Recov y NIMV (p ajustada por Holm ≤ 0,0005), pero no en IMV (p = 0,37). Una vez en ventilación invasiva, el estado del día anterior no cambia el pronóstico del día siguiente. El LRT llega a la misma conclusión por estado.
+
+Por transición, los dos tests discrepan en algunos casos:
+
+| Transición | Log-rank, p ajustada | LRT, p ajustada |
+|---|---|---|
+| SP → Recov | 0,061 | < 0,0001 |
+| SP → Death | 0,061 | 0,67 |
+| NIMV → NIMV | 1,00 | 0,44 |
+
+La discrepancia en SP → Recov es la que predice el §3: el LRT supone probabilidades constantes en el tiempo, y la mezcla de historias en SP cambia con el día de seguimiento. Por eso el test que se recomienda informar es el log-rank, que no depende de ese supuesto.
+
+### 15.4 `LMAJ2()` con covariables y supermodelo
+
+- **Covariable `ingreso_SP`** (ingreso directo en neumonía grave), *landmark* en el día 5:
+  - En la historia SP, el estado al ingreso apenas cambia la probabilidad de muerte a 14 días (8,3% frente a 8,9%).
+  - En la historia NSP, todos ingresaron en NSP, así que la covariable no es estimable. `notes` lo indica y los dos perfiles dan la misma estimación.
+  - Hay separación solo en el Aalen–Johansen de primer orden, en el movimiento NIMV → Death, y la función lo avisa.
+- **Supermodelo** (`t = 3:9`, `pool = TRUE`, `~ landmark`): probabilidad de muerte a 14 días.
+
+| Historia | *Landmark* día 3 | Día 6 | Día 9 |
+|---|---|---|---|
+| SP (ya en SP el día anterior) | 9,7% | 6,1% | 3,8% |
+| NSP (recién llegado a SP) | 8,8% | 13,2% | 16,5% |
+| Todos los de SP (`LMAJ`) | 9,6% | 6,5% | 4,2% |
+
+  El pronóstico cambia claramente con el día *landmark*, y en sentido opuesto según la historia: los que llevan tiempo en SP mejoran, mientras que los recién llegados empeoran (con intervalos amplios). Un agrupado simple de *landmarks* mezclaría esas tendencias. Es justo la situación del §14, en la que el agrupado simple estaba sesgado y el supermodelo no.
+
+### 15.5 Relación con el primer artículo (STRIVE / FLU 003 Plus)
+
+El manuscrito del Obj. 2a («Risk of advanced respiratory support or death in hospitalized subjects with acute viral respiratory illness using multistate models», 4968 pacientes, seis estados y once transiciones) usó `mstate::MarkovTest()`, el test de Titman y Putter. Encontró violaciones del primer orden en cinco transiciones:
+
+- NIV/HFNC → MV/ECMO;
+- NIV/HFNC → retirada del soporte avanzado;
+- MV/ECMO → retirada del soporte avanzado;
+- MV/ECMO → muerte;
+- retirada del soporte avanzado → alta.
+
+Estas cinco transiciones son el punto de partida del Obj. 2b: aplicar `markov_test()`, `LMAJ2()` (con covariables y supermodelo) y `compare_order()` a esas transiciones.
 
 ---
 
-## 16. Historial de cambios
+## 16. Pendientes y próximos pasos
+
+Ordenados por prioridad para la tesis:
+
+1. **Aplicación a STRIVE (Obj. 2b).** Requiere los datos de FLU 003 Plus, que solo están disponibles bajo petición. Pasos:
+   - pasar los tiempos de cada estado a panel diario con `msprep2()`;
+   - `markov_test()` (log-rank) en las once transiciones, empezando por las cinco señaladas en el manuscrito (§15.5);
+   - `LMAJ2()` con las covariables del manuscrito y el supermodelo;
+   - `compare_order()` / `divergence_table()`;
+   - para el primer orden con *mstate*, empates de Breslow (§8.4).
+
+   Con esto se puede escribir la segunda viñeta que promete el plan.
+2. **Envío a CRAN.** `R CMD check --as-cran` (construyendo las viñetas, sin manual PDF) queda en 2 WARNING y 2 NOTE, todos del entorno o esperables: el contenedor no tiene el *locale* `en_US.UTF-8`, ni `qpdf`, ni `pdflatex`, ni red para verificar la hora; y la versión es la de desarrollo, `0.1.0.9000`. Las viñetas ya están regeneradas con DIVINE (§15). Antes de enviar: subir la versión (p. ej. 0.2.0) y repetir el check en una máquina con LaTeX y `qpdf` (o con `rhub`/win-builder).
+3. **Comprobar el método de Hoff *et al.* (2019)** con el artículo y ajustar la cita (§13.1). La red del contenedor no permite acceder a la editorial.
+4. Valorar si `compare2()` debe usar intervalos bootstrap por defecto (§11). Ahora no se cambia para no alterar la reproducción del artículo.
+5. Fuera del código: la colaboración con H. Putter (*mstate*), los manuscritos 2 y 3, y la tesis.
+
+---
+
+## 17. Historial de cambios
 
 | Fecha | Cambio | Archivos principales |
 |---|---|---|
@@ -650,6 +724,7 @@ Ordenados por prioridad para la tesis:
 | 2026-12-09 | Versión 0.1.0.9000; viñetas, NEWS y pkgdown actualizados | `DESCRIPTION`, `vignettes/`, `NEWS.md`, `_pkgdown.yml` |
 | 2026-12-09 | `LMAJ2()`: varios *landmarks* (`pool`) y covariables (`formula`, `newdata`) | `R/lmaj2.R`, `desarrollo/simulaciones/sim_lmaj2_pool.R`, `sim_lmaj2_cov.R` |
 | 2026-12-09 | `LMAJ2()`: supermodelo *landmark* (`landmark`, `step` en la fórmula); detección de columnas no estimables por QR; `R CMD check --as-cran` | `R/lmaj2.R`, `desarrollo/simulaciones/sim_lmaj2_super.R` |
+| 2026-12-10 | Viñetas regeneradas con los datos reales de DIVINE; reproducción de la Tabla 2; textos revisados (test del orden, covariables, supermodelo) | `vignettes/*.Rmd`, `pkgdown/index.md` |
 
 **Cómo reproducir las simulaciones** (desde la raíz del paquete; `R_REPS` controla el número de réplicas):
 
@@ -691,7 +766,7 @@ GAMMA=0 Rscript desarrollo/simulaciones/sim_lmaj2_super.R
 
 ---
 
-## 17. Referencias
+## 18. Referencias
 
 - Aalen, O. O. y Johansen, S. (1978). An empirical transition matrix for non-homogeneous Markov chains based on censored observations. *Scandinavian Journal of Statistics*, 5(3), 141–150.
 - Agresti, A. (2013). *Categorical Data Analysis* (3.ª ed.). Wiley.

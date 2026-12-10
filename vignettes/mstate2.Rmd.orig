@@ -651,11 +651,17 @@ markov_test(d)
 markov_test(d, method = "lrt")
 ```
 
-<!-- Revisar la frase siguiente tras volver a ejecutar precompile.R. -->
-With the likelihood-ratio test, the first-order assumption is rejected for severe pneumonia, non-invasive
-ventilation and recovery, but not for invasive ventilation: once a patient is
-in `IMV`, the state at the previous time does not change the next day's
-prognosis. The conclusions hold after Holm's adjustment.
+By state, the log-rank test rejects the first-order assumption for severe
+pneumonia, recovery and non-invasive ventilation, but not for invasive
+ventilation: once a patient is in `IMV`, the state at the previous time does
+not change the next day's prognosis. The conclusions hold after Holm's
+adjustment. The likelihood-ratio test reaches the same conclusions, but the
+two tests differ for some transitions. Moving from `SP` to `Recov` is strongly
+rejected by the likelihood-ratio test (adjusted $p < 0.0001$), but not by the
+log-rank test after adjustment ($p = 0.06$). The likelihood-ratio test assumes
+probabilities constant in time, and the mix of histories in `SP` changes with
+the day of follow-up. The log-rank test, stratified by day, is not affected by
+this change, so it is the one to report.
 
 ## `LMAJ2()`: landmark Aalen–Johansen by state at the previous time
 
@@ -872,6 +878,14 @@ lmc <- LMAJ2(dc, j = "SP", t = 5, nsteps = 14, B = 200, seed = 1,
 subset(lmc$prob, state == "Death" & step %in% c(7, 14) & group != "Markov AJ")
 ```
 
+Among the patients in `SP` on day 5 who were also in `SP` the day before,
+the state at admission hardly changes the probability of death in the next
+two weeks (8.3% and 8.9% at 14 days). The patients who arrived in `SP` from
+`NSP` were all admitted in `NSP`, so `ingreso_SP` is constant in that group:
+its effect cannot be estimated, `lmc$notes` reports it, and both profiles get
+the same estimate. The separation warning concerns the first-order estimate
+(`Markov AJ`) and only the move `NIMV` $\to$ `Death`.
+
 Pooling several landmarks (`pool = TRUE`) assumes that the landmark
 probabilities do not change with the landmark day. The *landmark supermodel*
 (van Houwelingen, 2007) relaxes it: the landmark day enters the formula as the
@@ -885,6 +899,14 @@ lms <- LMAJ2(dc, j = "SP", t = 3:9, nsteps = 14, B = 200, seed = 1, pool = TRUE,
              formula = ~ landmark, newdata = data.frame(landmark = c(3, 6, 9)))
 subset(lms$prob, group %in% c("SP", "NSP", "LMAJ") & state == "Death" & step == 14)
 ```
+
+In DIVINE the assumption does not hold. For the patients already in `SP` the
+day before, the probability of dying within 14 days falls with the landmark
+day: about 9.7% from day 3, 6.1% from day 6 and 3.8% from day 9. For those
+who have just arrived from `NSP` it rises instead, from 8.8% to 16.5%,
+although the intervals are wide. A simple pooled estimate would mix these
+patients. The supermodel keeps most of the precision of pooling and does not
+mix them.
 
 # 8. First versus second order
 

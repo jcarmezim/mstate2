@@ -67,9 +67,9 @@ ordinary transition matrix.
 | Counting processes | `prep2()` | `msm2data` |
 | Estimation | `P2est()`, `P2boot()` | `P2est`, `P2boot` |
 | Prediction | `ckequations()` | vector / matrix / tibble |
-| Does the previous time matter? | `compare2()`, `overlap_step()`, `markov_test()` | `msm2pred`, list, `markov_test` |
+| Does the previous time matter? | `compare2()`, `overlap_step()`, `markov_test()`, `LMAJ2()` | `msm2pred`, list, `markov_test`, `LMAJ2` |
 | Covariates | `P2reg()`, `P2reg_all()` | `P2reg`, `P2reg_all` |
-| First versus second order | `P1est()`, `probtrans2()`, `compare_order()`, `divergence()`, `divergence_table()`, `as_tmat()` | `P1est`, `probtrans2`, `msm2pred`, data frame |
+| First versus second order | `P1est()`, `probtrans2()`, `compare_order()`, `divergence()`, `divergence_table()`, `as_tmat()`, `as_msdata()` | `P1est`, `probtrans2`, `msm2pred`, data frame, `msdata` |
 
 # 2. The DIVINE cohort
 
@@ -633,7 +633,7 @@ computed once, so replicates are cheap:
 ```r
 system.time(bt <- P2boot(d, B = 500, seed = 1))
 #>    user  system elapsed 
-#>   0.338   0.059   0.404
+#>   0.519   0.221   0.746
 bt$estimate |>
   filter(j == "SP") |>
   select(h, l, p, se, se.boot)
@@ -721,7 +721,10 @@ ckequations(fit, h = "NSP", j = "SP", l = "NIMV", nsteps = 9, bounds = TRUE)
 
 These intervals are conservative: they assume that all the probabilities are
 simultaneously at their lower (or upper) limit, so they widen quickly with $n$.
-With a `P2boot` object the intervals are bootstrap percentiles:
+In a simulation with 150 patients their coverage was 95% at $n = 1$ but 100%
+from $n = 2$ on, and at $n = 8$ they were five times wider than bootstrap
+intervals, which kept 94–95% coverage at every step. For inference, use a
+`P2boot` object, whose intervals are bootstrap percentiles:
 
 
 ```r
@@ -867,24 +870,38 @@ intervals is a more conservative criterion (Schenker and Gentleman, 2001).
 ## `markov_test()`: a formal test of the first-order assumption
 
 ```r
-markov_test(object, min.h = 2, method = c("wald", "lrt"),
+markov_test(object, min.h = 2, method = c("logrank", "lrt", "wald"),
             by = c("transition", "state"), p.adjust = "holm")
 ```
 
 $H_0$: $P_{hj\ell}$ does not depend on $h$, i.e. the process is first order.
+`object` is a `prep2()` or a `P2est()` object.
 
+* `method = "logrank"` (default): at every time $s$, the patients in $j$ form
+  a $K \times L$ table (state at the previous time $\times$ destination). The
+  observed minus expected counts under $H_0$ are summed over time, with their
+  hypergeometric variance, into a Cochran–Mantel–Haenszel statistic
+  $U^\top V^{-} U \sim \chi^2$ (Mantel and Haenszel, 1959). Stratifying by
+  time, it stays valid when the transition probabilities change with time; it
+  is the discrete-time counterpart of the log-rank tests of the Markov
+  property of Titman and Putter (2022). It needs histories that are at risk at
+  the same times.
 * `method = "wald"`: for each transition $j \to \ell$, a Cochran-type
   heterogeneity statistic on the estimates and standard errors of `P2est()`,
   $Q_{j\ell} = \sum_h w_h(\hat P_{hj\ell} - \bar P_{j\ell})^2 \sim \chi^2_{K-1}$,
   with $w_h = 1/\mathrm{se}^2_{hj\ell}$. Histories with $\mathrm{se} = 0$ are
-  dropped.
+  dropped. It is anti-conservative in small samples and is kept only for
+  comparison.
 * `method = "lrt"`: the likelihood-ratio test of Anderson and Goodman (1957),
-  computed from the counts; it keeps histories with no events.
+  computed from the counts; it keeps histories with no events. It assumes
+  transition probabilities constant in time: when they change with time and
+  the mix of histories changes too, it rejects a first-order process.
 * `by = "transition"` gives one test per $j \to \ell$ ($K - 1$ degrees of
-  freedom); `by = "state"` one joint test per current state $j$, with all the
+  freedom; a single test when only two destinations are possible from $j$);
+  `by = "state"` one joint test per current state $j$, with all the
   destinations ($(K-1)(L-1)$ degrees of freedom).
 
-Both rely on the likelihood factorising over histories, which makes the
+The likelihood-ratio and Wald tests rely on the likelihood factorising over histories, which makes the
 estimates for different states at the previous time asymptotically
 independent. The column `pooled` is the first-order estimate under $H_0$, and
 `p.adj` the Holm-adjusted p-value (Holm, 1979), which controls the family-wise
@@ -893,25 +910,48 @@ error rate over all the tests of the table.
 **Why.** The likelihood-ratio test is the classical test of the order of a
 Markov chain observed on many subjects (Anderson and Goodman, 1957;
 Billingsley, 1961); the Wald version is Cochran's (1954) heterogeneity
-statistic applied to the estimates of the different histories. Both are
-specific to each transition or state, unlike global tests of the Markov
-property for continuous-time multistate models (Titman and Putter, 2022).
+statistic applied to the estimates of the different histories. In simulation
+(`desarrollo/` folder of the source repository), with a first-order process
+whose probabilities change with time, the log-rank test kept its 5% level
+while the likelihood-ratio test rejected far more often; with a homogeneous
+process both kept the level and had similar power.
 
 
 ```r
-markov_test(fit, method = "lrt", by = "state")
-#> <markov_test>  Likelihood-ratio test of the first-order Markov assumption (RPE-based)
-#>   H0 (per current state j): P(X_s = . | X_{s-1} = j) does not depend on X_{s-2} = h
+markov_test(d, by = "state")
+#> <markov_test>  Log-rank (time-stratified Mantel-Haenszel) test of the first-order Markov assumption
+#>   H0 (per current state j): P(X_s = . | X_{s-1} = j) does not depend on the state at the previous time, X_{s-2} = h
 #>   4 test(s); sorted by ascending p-value
 #> 
 #>      j K L df statistic p.value  p.adj
-#>     SP 2 5  4   357.879  0.0000 0.0000
-#>   NIMV 2 4  3    47.474  0.0000 0.0000
-#>  Recov 4 3  6    47.029  0.0000 0.0000
-#>    IMV 3 3  4     3.494  0.4788 0.4788
-markov_test(fit, method = "lrt")
-#> <markov_test>  Likelihood-ratio test of the first-order Markov assumption (RPE-based)
-#>   H0 (per transition): P(X_s = l | X_{s-1} = j) does not depend on X_{s-2} = h
+#>     SP 2 5  4   171.244  0.0000 0.0000
+#>  Recov 4 3  6    79.006  0.0000 0.0000
+#>   NIMV 2 4  3    19.079  0.0003 0.0005
+#>    IMV 3 3  4     4.275  0.3701 0.3701
+markov_test(d)
+#> <markov_test>  Log-rank (time-stratified Mantel-Haenszel) test of the first-order Markov assumption
+#>   H0 (per transition): P(X_s = l | X_{s-1} = j) does not depend on the state at the previous time, X_{s-2} = h
+#>   15 test(s); sorted by ascending p-value
+#> 
+#>      j     l K df statistic p.value pooled  p.adj
+#>     SP    SP 2  1   93.2276  0.0000 0.8314 0.0000
+#>     SP  NIMV 2  1   83.7516  0.0000 0.0520 0.0000
+#>  Recov Recov 4  3   78.4699  0.0000 0.8903 0.0000
+#>  Recov Disch 4  3   74.4966  0.0000 0.1069 0.0000
+#>     SP   IMV 2  1   62.8331  0.0000 0.0361 0.0000
+#>   NIMV Recov 2  1    9.9959  0.0016 0.0991 0.0157
+#>   NIMV   IMV 2  1    9.9721  0.0016 0.1001 0.0157
+#>     SP Death 2  1    7.1223  0.0076 0.0081 0.0609
+#>     SP Recov 2  1    7.0374  0.0080 0.0724 0.0609
+#>    IMV Death 3  2    4.0987  0.1288 0.0273 0.7729
+#>  Recov Death 4  3    3.5322  0.3166 0.0028 1.0000
+#>    IMV   IMV 3  2    2.1124  0.3478 0.9427 1.0000
+#>   NIMV Death 2  1    0.5570  0.4555 0.0108 1.0000
+#>   NIMV  NIMV 2  1    0.3678  0.5442 0.7900 1.0000
+#>    IMV Recov 3  2    0.1783  0.9147 0.0299 1.0000
+markov_test(d, method = "lrt")
+#> <markov_test>  Likelihood-ratio (time-homogeneous) test of the first-order Markov assumption
+#>   H0 (per transition): P(X_s = l | X_{s-1} = j) does not depend on the state at the previous time, X_{s-2} = h
 #>   15 test(s); sorted by ascending p-value
 #> 
 #>      j     l K df statistic p.value pooled  p.adj
@@ -932,10 +972,80 @@ markov_test(fit, method = "lrt")
 #>    IMV Recov 3  2     1.425  0.4904 0.0299 1.0000
 ```
 
-The first-order assumption is rejected for severe pneumonia, non-invasive
-ventilation and recovery, but not for invasive ventilation: once a patient is
-in `IMV`, the state at the previous time does not change the next day's
-prognosis. The conclusions hold after Holm's adjustment.
+By state, the log-rank test rejects the first-order assumption for severe
+pneumonia, recovery and non-invasive ventilation, but not for invasive
+ventilation: once a patient is in `IMV`, the state at the previous time does
+not change the next day's prognosis. The conclusions hold after Holm's
+adjustment. The likelihood-ratio test reaches the same conclusions, but the
+two tests differ for some transitions. Moving from `SP` to `Recov` is strongly
+rejected by the likelihood-ratio test (adjusted $p < 0.0001$), but not by the
+log-rank test after adjustment ($p = 0.06$). The likelihood-ratio test assumes
+probabilities constant in time, and the mix of histories in `SP` changes with
+the day of follow-up. The log-rank test, stratified by day, is not affected by
+this change, so it is the one to report.
+
+## `LMAJ2()`: landmark Aalen–Johansen by state at the previous time
+
+```r
+LMAJ2(object, j, t, nsteps = 9, h = NULL, baseline = c("LMAJ", "Markov AJ"),
+      pool = FALSE, formula = NULL, newdata = NULL, min.events = 5,
+      B = 200, conf.level = 0.95, min.n = 5, seed = NULL)
+```
+
+The RPE and `ckequations()` assume that the process is second order. The
+landmark Aalen–Johansen estimator (Putter and Spitoni, 2018) makes no Markov
+assumption: it takes the patients who are in $j$ at the landmark time $t$ and
+estimates the probability of being in each state $t + n$ days later from
+their own follow-up only. `LMAJ2()` does this separately for each state $h$
+at the previous time ($X_{t-1} = h$), for all the patients in $j$ at $t$
+(`"LMAJ"`), and with the first-order Aalen–Johansen estimator (`"Markov AJ"`).
+Patients are resampled to give percentile intervals and the paired difference
+of each history from the baseline. With complete daily follow-up the
+estimates are the empirical proportions.
+
+**Why.** If the curves of the different histories differ, the state at the
+previous time matters for prediction without relying on any Markov model;
+if `"LMAJ"` and `"Markov AJ"` differ, the first-order model is wrong for
+these patients.
+
+
+```r
+lm5 <- LMAJ2(d, j = "SP", t = 5, nsteps = 14, B = 200, seed = 1)
+lm5
+#> <LMAJ2>  landmark Aalen-Johansen estimates from state 'SP' at t = 5 (14 steps)
+#>   history: state at the previous time, X_{t-1} = h
+#>   t = 5: NSP (32), SP (225), LMAJ (257), Markov AJ (1517)
+#>   200 bootstrap replicates, 95% percentile intervals; differences against 'LMAJ'
+plot(lm5, state = "NIMV")
+```
+
+<div class="figure" style="text-align: center">
+<img src="figures/guide-lmaj2-1.png" alt="plot of chunk lmaj2"  />
+<p class="caption">plot of chunk lmaj2</p>
+</div>
+
+A single landmark uses few patients. `t` accepts several landmarks: with
+`pool = TRUE` the landmark data sets are stacked on the time since the
+landmark (van Houwelingen, 2007), which estimates the probabilities averaged
+over the landmarks and is much more precise when they do not change much with
+$t$. In a simulation, pooling five landmarks halved the width of the
+intervals and kept their coverage.
+
+
+```r
+lmp <- LMAJ2(d, j = "SP", t = 3:7, nsteps = 14, pool = TRUE, B = 200, seed = 1)
+lmp
+#> <LMAJ2>  landmark Aalen-Johansen estimates from state 'SP' at t = 3, 4, 5, 6, 7 (14 steps; landmarks pooled)
+#>   history: state at the previous time, X_{t-1} = h
+#>   pooled: NSP (162), SP (1065), LMAJ (1227), Markov AJ (7520)
+#>   200 bootstrap replicates, 95% percentile intervals; differences against 'LMAJ'
+plot(lmp, state = "NIMV")
+```
+
+<div class="figure" style="text-align: center">
+<img src="figures/guide-lmaj2-pool-1.png" alt="plot of chunk lmaj2-pool"  />
+<p class="caption">plot of chunk lmaj2-pool</p>
+</div>
 
 # 7. Covariates
 
@@ -1087,8 +1197,9 @@ a <- P2reg_all(dc, formula = ~ ingreso_SP)
 a
 #> <P2reg_all>  covariate-adjusted second-order model (cloglog link)
 #>   covariates  : ingreso_SP
-#>   histories   : 10 modelled, 2 kept at the RPE
+#>   histories   : 9 modelled, 3 kept at the RPE
 #>   not estimable (constant in the risk set; set to 0 in predictions): (NSP, NSP) ingreso_SP; (NSP, SP) ingreso_SP
+#>   destinations kept at the RPE (< min.events moves): (NSP, SP) -> Death, Recov; (SP, NIMV) -> Death; (NIMV, IMV) -> Recov
 ```
 
 `ingreso_SP` is constant in the histories $(\mathrm{NSP}, \mathrm{NSP})$ and
@@ -1110,9 +1221,139 @@ T1 <- predict(a, data.frame(ingreso_SP = 1))
 rbind(admitted_NSP = ckequations(T0, "SP", "SP", "Death", 30)[c(7, 14, 30)],
       admitted_SP  = ckequations(T1, "SP", "SP", "Death", 30)[c(7, 14, 30)])
 #>                 [,1]    [,2]   [,3]
-#> admitted_NSP 0.04780 0.08612 0.1333
-#> admitted_SP  0.08336 0.14823 0.2391
+#> admitted_NSP 0.04723 0.08537 0.1325
+#> admitted_SP  0.08460 0.14987 0.2406
 ```
+
+## The multinomial model
+
+With binary models fitted separately for each destination, nothing forces the
+predicted moves to add up to less than one (`predict()` rescales them with a
+warning when they do). `model = "multinomial"` fits instead one
+baseline-category logit per history, with staying in $j$ as the reference:
+
+$$
+P_{hj\ell}(Z) = \frac{\exp(\alpha_{hj\ell} + Z^\top\beta_{hj\ell})}
+{1 + \sum_{k \neq j}\exp(\alpha_{hjk} + Z^\top\beta_{hjk})}, \qquad \ell \neq j,
+$$
+
+so all the probabilities are positive and sum to one. $\exp(\beta)$ is a
+relative risk ratio: the change in the odds of moving to $\ell$ rather than
+staying. With `formula = ~1` the tensor is again exactly that of `P2est()`.
+
+
+```r
+r3 <- P2reg(dc, h = "SP", j = "SP", formula = ~ ingreso_SP, model = "multinomial", cluster = TRUE)
+summary(r3)
+#> <P2reg>  multinomial logit regression of the next state, (h, j) = (SP, SP)
+#>   multinomial logit, reference = staying in SP (exp(coef) is a relative risk ratio, RRR)
+#>   95% CIs; cluster-robust (subject id) standard errors
+#>      l        term estimate     se    RRR RRR.lower RRR.upper p.value
+#>  Death (Intercept)  -4.8197 0.2896 0.0081    0.0046    0.0142  0.0000
+#>  Death  ingreso_SP   0.6722 0.4381 1.9586    0.8299    4.6222  0.1249
+#>    IMV (Intercept)  -3.9834 0.1994 0.0186    0.0126    0.0275  0.0000
+#>    IMV  ingreso_SP   0.3825 0.3255 1.4659    0.7746    2.7743  0.2399
+#>   NIMV (Intercept)  -3.6469 0.1728 0.0261    0.0186    0.0366  0.0000
+#>   NIMV  ingreso_SP   0.3597 0.2963 1.4329    0.8016    2.5613  0.2248
+#>  Recov (Intercept)  -2.2606 0.0663 0.1043    0.0916    0.1187  0.0000
+#>  Recov  ingreso_SP  -0.3335 0.1279 0.7164    0.5576    0.9205  0.0091
+am <- P2reg_all(dc, formula = ~ ingreso_SP, model = "multinomial")
+rbind(admitted_NSP = ckequations(predict(am, data.frame(ingreso_SP = 0)), "SP", "SP", "Death", 30)[c(7, 14, 30)],
+      admitted_SP  = ckequations(predict(am, data.frame(ingreso_SP = 1)), "SP", "SP", "Death", 30)[c(7, 14, 30)])
+#> Warning: Some terms are not estimable in some histories (the covariate is constant in
+#> their risk set) and were set to 0; see print(object).
+
+#> Warning: Some terms are not estimable in some histories (the covariate is constant in
+#> their risk set) and were set to 0; see print(object).
+#>                 [,1]    [,2]   [,3]
+#> admitted_NSP 0.04723 0.08537 0.1326
+#> admitted_SP  0.08459 0.14985 0.2405
+```
+
+**Why.** The multinomial logit is the standard model for a categorical
+outcome with more than two values (Agresti, 2013), and in discrete time it
+models competing transitions jointly (Tutz and Schmid, 2016). The binary
+cloglog models are easier to interpret as hazard ratios; the multinomial
+model is preferable for prediction.
+
+## Covariates without the Markov assumption: `LMAJ2(formula = )`
+
+`P2reg_all()` adjusts the second-order model for covariates. `LMAJ2()` does
+the same without assuming any Markov order: in the landmark subsample of each
+history, a multinomial logit with a free baseline for every day after the
+landmark and covariate effects is fitted for each state, and the predicted
+one-step matrices are multiplied as in the Aalen–Johansen estimator (the
+landmark approach with covariates of Hoff et al., 2019, in discrete time).
+With `formula = ~1` it is the estimator without covariates.
+
+
+```r
+lmc <- LMAJ2(dc, j = "SP", t = 5, nsteps = 14, B = 200, seed = 1,
+             formula = ~ ingreso_SP, newdata = data.frame(ingreso_SP = 0:1))
+#> Warning: Some regression models of the landmark data did not converge or have very large
+#> coefficients (probably separation: the covariates predict some moves perfectly), so their
+#> predictions are unreliable: Markov AJ@5 NIMV->Death. Use fewer covariates or a larger
+#> `min.events`.
+subset(lmc$prob, state == "Death" & step %in% c(7, 14) & group != "Markov AJ")
+#> # A tibble: 12 × 11
+#>    group landmark profile n.subjects  step  time state estimate     se        lower  upper
+#>    <chr>    <dbl> <chr>        <dbl> <int> <dbl> <chr>    <dbl>  <dbl>        <dbl>  <dbl>
+#>  1 NSP          5 1               32     7    12 Death   0.125  0.0626      0       0.264 
+#>  2 NSP          5 1               32    14    19 Death   0.125  0.0626      0       0.264 
+#>  3 NSP          5 2               32     7    12 Death   0.125  0.0626      0       0.264 
+#>  4 NSP          5 2               32    14    19 Death   0.125  0.0626      0       0.264 
+#>  5 SP           5 1              225     7    12 Death   0.0482 0.0158      1.78e-2 0.0789
+#>  6 SP           5 1              225    14    19 Death   0.0833 0.0224      4.09e-2 0.128 
+#>  7 SP           5 2              225     7    12 Death   0.0508 0.0292      5.97e-9 0.112 
+#>  8 SP           5 2              225    14    19 Death   0.0886 0.0352      2.42e-2 0.167 
+#>  9 LMAJ         5 1              257     7    12 Death   0.0582 0.0153      3.19e-2 0.0917
+#> 10 LMAJ         5 1              257    14    19 Death   0.0900 0.0205      5.59e-2 0.134 
+#> 11 LMAJ         5 2              257     7    12 Death   0.0601 0.0295      1.00e-2 0.118 
+#> 12 LMAJ         5 2              257    14    19 Death   0.0893 0.0346      2.97e-2 0.167
+```
+
+Among the patients in `SP` on day 5 who were also in `SP` the day before,
+the state at admission hardly changes the probability of death in the next
+two weeks (8.3% and 8.9% at 14 days). The patients who arrived in `SP` from
+`NSP` were all admitted in `NSP`, so `ingreso_SP` is constant in that group:
+its effect cannot be estimated, `lmc$notes` reports it, and both profiles get
+the same estimate. The separation warning concerns the first-order estimate
+(`Markov AJ`) and only the move `NIMV` $\to$ `Death`.
+
+Pooling several landmarks (`pool = TRUE`) assumes that the landmark
+probabilities do not change with the landmark day. The *landmark supermodel*
+(van Houwelingen, 2007) relaxes it: the landmark day enters the formula as the
+special variable `landmark`, so the pooled estimate can drift with it, and
+predictions are given for the landmark days in `newdata`. The special variable
+`step` (days since the landmark) allows covariate effects that change with
+time, e.g. `~ ingreso_SP * step`.
+
+
+```r
+lms <- LMAJ2(dc, j = "SP", t = 3:9, nsteps = 14, B = 200, seed = 1, pool = TRUE,
+             formula = ~ landmark, newdata = data.frame(landmark = c(3, 6, 9)))
+subset(lms$prob, group %in% c("SP", "NSP", "LMAJ") & state == "Death" & step == 14)
+#> # A tibble: 9 × 11
+#>   group landmark profile n.subjects  step  time state estimate     se  lower  upper
+#>   <chr>    <dbl> <chr>        <dbl> <int> <dbl> <chr>    <dbl>  <dbl>  <dbl>  <dbl>
+#> 1 NSP         NA 1              168    14    17 Death   0.0876 0.0304 0.0384 0.157 
+#> 2 NSP         NA 2              168    14    20 Death   0.132  0.0383 0.0475 0.182 
+#> 3 NSP         NA 3              168    14    23 Death   0.165  0.0868 0.0281 0.343 
+#> 4 SP          NA 1             1368    14    17 Death   0.0970 0.0186 0.0620 0.139 
+#> 5 SP          NA 2             1368    14    20 Death   0.0608 0.0152 0.0321 0.0930
+#> 6 SP          NA 3             1368    14    23 Death   0.0380 0.0149 0.0127 0.0697
+#> 7 LMAJ        NA 1             1536    14    17 Death   0.0960 0.0167 0.0656 0.133 
+#> 8 LMAJ        NA 2             1536    14    20 Death   0.0652 0.0147 0.0365 0.0963
+#> 9 LMAJ        NA 3             1536    14    23 Death   0.0423 0.0148 0.0166 0.0753
+```
+
+In DIVINE the assumption does not hold. For the patients already in `SP` the
+day before, the probability of dying within 14 days falls with the landmark
+day: about 9.7% from day 3, 6.1% from day 6 and 3.8% from day 9. For those
+who have just arrived from `NSP` it rises instead, from 8.8% to 16.5%,
+although the intervals are wide. A simple pooled estimate would mix these
+patients. The supermodel keeps most of the precision of pooling and does not
+mix them.
 
 # 8. First versus second order
 
@@ -1139,6 +1380,54 @@ as_tmat(d)
 #>   IMV    NA NA    13   NA  NA    NA    14
 #>   Disch  NA NA    NA   NA  NA    NA    NA
 #>   Death  NA NA    NA   NA  NA    NA    NA
+```
+
+## `as_msdata()`: the data in `mstate`'s format
+
+```r
+as_msdata(object, tmat = NULL, ...)
+```
+
+Converts the daily panel into an `msdata` object of `mstate` (one row per
+patient, sojourn and possible transition), so that the standard
+continuous-time analyses run on exactly the same data. The state of day $t$
+is taken to occupy $[t, t + 1)$, and a patient censored after day $b$ is
+censored at $b + 0.5$.
+
+
+```r
+ms <- as_msdata(d)
+head(ms)
+#> An object of class 'msdata'
+#> 
+#> Data:
+#>   id from to trans Tstart Tstop time status
+#> 1  1    1  2     1      0     7    7      1
+#> 2  1    1  6     2      0     7    7      0
+#> 3  1    1  7     3      0     7    7      0
+#> 4  1    2  3     4      7     8    1      0
+#> 5  1    2  4     5      7     8    1      1
+#> 6  1    2  5     6      7     8    1      0
+```
+
+With this coding, `mstate::probtrans()` on a null Cox model reproduces the
+first-order Aalen–Johansen estimator of `LMAJ2()` exactly, **provided ties
+are handled with Breslow's method**. Daily data are full of ties, and the
+default of `coxph()` (Efron) gives biased cumulative hazards here; it is
+hard-coded in `mstate::LMAJ()`, so on daily data that function should not be
+used as it is.
+
+
+```r
+strata <- survival::strata      # msfit() needs a literal strata() term
+c0 <- survival::coxph(survival::Surv(Tstart, Tstop, status) ~ strata(trans),
+                      data = ms, ties = "breslow")
+pt <- mstate::probtrans(mstate::msfit(c0, trans = attr(ms, "trans")), predt = 5)
+k  <- match("SP", estados)
+at <- vapply(5 + 1:14, function(tt) max(which(pt[[k]]$time <= tt)), integer(1))
+all.equal(pt[[k]][at, paste0("pstate", match("NIMV", estados))],
+          lm5$prob$estimate[lm5$prob$group == "Markov AJ" & lm5$prob$state == "NIMV"])
+#> [1] TRUE
 ```
 
 ## `P1est()`: the first-order model from the same data
@@ -1230,16 +1519,16 @@ difference:
 ```r
 head(divergence_table(bt, p1), 10)
 #>        j     l    h  n  s separated_steps diff_steps max_abs_diff
-#> 1     SP   IMV   SP NA NA               9          9      0.07966
-#> 2     SP  NIMV   SP NA NA               9          9      0.05486
-#> 3     SP   IMV  NSP  8  9               7          9      0.13461
-#> 4     SP    SP  NSP  5  6               4          7      0.21587
-#> 5     SP  NIMV  NSP  4  5               3          5      0.17188
-#> 6  Recov Recov NIMV  4  5               3          9      0.10974
-#> 7  Recov Disch NIMV  4  5               3          9      0.10691
-#> 8     SP Recov  NSP  4  5               3          5      0.06513
-#> 9  Recov Recov  IMV  3  4               2          8      0.08832
-#> 10 Recov Disch  IMV  3  4               2          7      0.08548
+#> 1     SP    SP   SP NA NA               9          9      0.08764
+#> 2     SP   IMV   SP NA NA               9          9      0.07966
+#> 3     SP  NIMV   SP NA NA               9          9      0.05486
+#> 4     SP   IMV  NSP  8  9               7          9      0.13461
+#> 5     SP    SP  NSP  5  6               4          7      0.21587
+#> 6     SP Recov  NSP  5  6               4          5      0.06513
+#> 7     SP  NIMV  NSP  4  5               3          5      0.17188
+#> 8  Recov Recov NIMV  4  5               3          9      0.10974
+#> 9  Recov Disch NIMV  4  5               3          9      0.10691
+#> 10 Recov Recov  IMV  3  4               2          8      0.08832
 ```
 
 For patients in `SP` who were already in `SP` at the previous time, the
@@ -1260,11 +1549,18 @@ ones on any of the 9 days; for those who were in `NSP`, the differences reach
 | Bootstrap of whole patients | patients are the independent units | Davison and Hinkley (1997); Field and Welsh (2007) |
 | Percentile intervals for $n$-step predictions | non-linear functions of all the estimates | Efron and Tibshirani (1993) |
 | Paired test of the difference between curves | overlap of intervals is conservative | Schenker and Gentleman (2001) |
+| Log-rank test of the order, stratified by time (default) | valid when probabilities change with time | Mantel and Haenszel (1959); Titman and Putter (2022) |
 | Likelihood-ratio and Wald tests of the order | classical tests of Markov order; heterogeneity of estimates | Anderson and Goodman (1957); Cochran (1954) |
+| Landmark Aalen–Johansen by history | no Markov assumption | Putter and Spitoni (2018) |
+| Several landmarks stacked | precision when the probabilities change little with the landmark | van Houwelingen (2007) |
+| Landmark supermodel (`~ landmark`, `step`) | pooled estimates that drift with the landmark day; time-varying effects | van Houwelingen (2007) |
+| Covariates in the landmark subsample | adjusted predictions without the Markov assumption | Hoff et al. (2019) |
 | Holm adjustment | many transitions tested at once | Holm (1979) |
 | First-order model from the same counts | maximum likelihood under $H_0$; isolates the effect of the order | Anderson and Goodman (1957) |
 | Cloglog hazard regression per destination | discrete-time analogue of Cox; valid marginal likelihoods | Prentice and Gloeckler (1978); Varin, Reid and Firth (2011) |
 | Time `s` and duration `d` in the baseline | non-homogeneous and semi-Markov hazards | Allison (1982); Putter, Fiocco and Geskus (2007) |
+| Multinomial logit as an option | predicted probabilities always sum to one | Agresti (2013); Tutz and Schmid (2016) |
+| Breslow ties when using `mstate` on daily data | Efron's correction biases the cumulative hazards with many ties | de Wreede, Fiocco and Putter (2011) |
 | Cluster-robust standard errors | correlation within patient beyond the model | Liang and Zeger (1986) |
 | Histories with fewer than 5 moves keep the RPE in `P2reg_all()` | too few events per parameter for a regression | Vittinghoff and McCulloch (2007) |
 | `mstate` formats (`probtrans`, `transMat`) | direct use with first-order analyses | de Wreede, Fiocco and Putter (2011) |
@@ -1278,11 +1574,13 @@ ones on any of the 9 days; for those who were in `NSP`, the differences reach
 | What are the counts? | `prep2()`, `summary()` |
 | What is $P_{hj\ell}$? | `P2est()`, `P2boot()` |
 | Where will a patient be in $n$ days? | `ckequations()`, `probtrans2()` |
-| Does the state at the previous time matter, and for how long? | `compare2()`, `overlap_step()`, `markov_test()` |
+| Does the state at the previous time matter, and for how long? | `compare2()`, `overlap_step()`, `markov_test()`, `LMAJ2()` |
 | How do covariates, time and duration act? | `P2reg()`, `P2reg_all()` |
 | How wrong is a first-order model? | `P1est()`, `compare_order()`, `divergence()`, `divergence_table()`, `as_tmat()` |
 
 # References
+
+Agresti, A. (2013). *Categorical Data Analysis* (3rd ed.). Wiley.
 
 Allison, P. D. (1982). Discrete-time methods for the analysis of event
 histories. *Sociological Methodology*, 13, 61–98.
@@ -1314,11 +1612,19 @@ Chapman and Hall.
 Field, C. A. and Welsh, A. H. (2007). Bootstrapping clustered data. *Journal
 of the Royal Statistical Society: Series B*, 69(3), 369–390.
 
+Hoff, R., Putter, H., Mehlum, I. S. and Gran, J. M. (2019). Landmark
+estimation of transition probabilities in non-Markov multi-state models with
+covariates. *Lifetime Data Analysis*, 25(4), 660–680.
+
 Holm, S. (1979). A simple sequentially rejective multiple test procedure.
 *Scandinavian Journal of Statistics*, 6(2), 65–70.
 
 Liang, K.-Y. and Zeger, S. L. (1986). Longitudinal data analysis using
 generalized linear models. *Biometrika*, 73(1), 13–22.
+
+Mantel, N. and Haenszel, W. (1959). Statistical aspects of the analysis of
+data from retrospective studies of disease. *Journal of the National Cancer
+Institute*, 22(4), 719–748.
 
 Najera-Zuloaga, J., Besalú, M. and Gómez Melis, G. (2025). Second-order Markov
 multistate models: nonparametric estimation and inference. Manuscript
@@ -1332,6 +1638,10 @@ Putter, H., Fiocco, M. and Geskus, R. B. (2007). Tutorial in biostatistics:
 competing risks and multi-state models. *Statistics in Medicine*, 26(11),
 2389–2430.
 
+Putter, H. and Spitoni, C. (2018). Non-parametric estimation of transition
+probabilities in non-Markov multi-state models: the landmark Aalen–Johansen
+estimator. *Statistical Methods in Medical Research*, 27(7), 2081–2092.
+
 Schenker, N. and Gentleman, J. F. (2001). On judging the significance of
 differences by examining the overlap between confidence intervals. *The
 American Statistician*, 55(3), 182–186.
@@ -1341,6 +1651,9 @@ multi-state models. *Biostatistics*, 23(2), 380–396.
 
 Tutz, G. and Schmid, M. (2016). *Modeling Discrete Time-to-Event Data*.
 Springer.
+
+van Houwelingen, H. C. (2007). Dynamic prediction by landmarking in event
+history analysis. *Scandinavian Journal of Statistics*, 34(1), 70–85.
 
 Varin, C., Reid, N. and Firth, D. (2011). An overview of composite likelihood
 methods. *Statistica Sinica*, 21(1), 5–42.
